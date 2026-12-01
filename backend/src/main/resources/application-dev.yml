@@ -1,0 +1,5 @@
+# Development profile defaults (still requires DB_PASSWORD via environment variable)
+logging:
+  level:
+    com.assessment.platform: INFO
+    org.springframework.security: WARN

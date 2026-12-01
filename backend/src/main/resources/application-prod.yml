@@ -1,0 +1,25 @@
+# Production profile hardening
+server:
+  servlet:
+    session:
+      cookie:
+        name: __Host-ASSESSMENT_SESSION
+        http-only: true
+        secure: true
+        same-site: lax
+        path: /
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+app:
+  security:
+    csrf-cookie-secure: true
+    trusted-proxies: ${TRUSTED_PROXIES:}
+
+logging:
+  level:
+    com.assessment.platform: INFO
+    org.springframework.security: WARN
