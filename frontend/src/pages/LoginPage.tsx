@@ -6,6 +6,22 @@ import { AlertBanner } from '../components/AlertBanner';
 import { getHomePathForRole } from '../components/ProtectedRoute';
 import { useAuth } from '../context/AuthContext';
 
+const INSTITUTIONAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidLoginEmail(
+  rawEmail: string,
+  isDevMode: boolean = import.meta.env.DEV,
+): boolean {
+  const normalized = rawEmail.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  if (isDevMode && normalized === 'admin@localhost') {
+    return true;
+  }
+  return INSTITUTIONAL_EMAIL_REGEX.test(normalized);
+}
+
 export function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
@@ -35,7 +51,7 @@ export function LoginPage() {
   }, [user, navigate]);
 
   const emailError =
-    touched.email && (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+    touched.email && !isValidLoginEmail(email)
       ? 'Please enter a valid institutional email address.'
       : null;
 
@@ -48,7 +64,7 @@ export function LoginPage() {
     setServerError(null);
 
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || !password) {
+    if (!isValidLoginEmail(trimmedEmail) || !password) {
       return;
     }
 
