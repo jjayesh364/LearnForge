@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: #FDF8EC;
+    color: #2C2C2C;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid #2C2C2C;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+dialog.filko-drawer {
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: min(19rem, 86vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: #FDF8EC;
+}
+
+dialog.filko-drawer::backdrop {
+  background: rgba(44, 44, 44, 0.45);
+}

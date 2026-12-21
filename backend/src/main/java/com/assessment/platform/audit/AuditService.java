@@ -6,6 +6,8 @@ import com.assessment.platform.mapper.AuditLogMapper;
 import com.assessment.platform.repository.AuditLogRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuditService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditService.class);
+    private static final int MAX_SANITIZE_DEPTH = 8;
     private static final Set<String> SENSITIVE_KEYS = Set.of(
             "password",
             "passwordhash",
@@ -35,7 +38,15 @@ public class AuditService {
             "secret",
             "sessionid",
             "cookie",
-            "authorization");
+            "authorization",
+            "assertion",
+            "actorassertion",
+            "appactorassertion",
+            "hmac",
+            "signingkey",
+            "keysecret",
+            "apikey",
+            "xgoogapikey");
 
     private final AuditLogRepository auditLogRepository;
     private final AuditLogMapper auditLogMapper;
@@ -112,24 +123,49 @@ public class AuditService {
         if (details == null || details.isEmpty()) {
             return null;
         }
-        Map<String, Object> sanitized = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> entry : details.entrySet()) {
-            String key = entry.getKey();
-            if (key == null) {
-                continue;
-            }
-            String normalizedKey = key.toLowerCase(Locale.ROOT).replaceAll("[_-]", "");
-            if (SENSITIVE_KEYS.contains(normalizedKey)) {
-                sanitized.put(key, "[REDACTED]");
-            } else {
-                sanitized.put(key, entry.getValue());
-            }
-        }
+        Map<String, Object> sanitized = sanitizeMap(details, 0);
         try {
             return objectMapper.writeValueAsString(sanitized);
         } catch (JsonProcessingException e) {
             log.warn("Failed to serialize audit details for keys={}", sanitized.keySet());
             return "{}";
         }
+    }
+
+    private Map<String, Object> sanitizeMap(Map<?, ?> source, int depth) {
+        if (depth >= MAX_SANITIZE_DEPTH) {
+            return Map.of();
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() == null) {
+                continue;
+            }
+            String key = String.valueOf(entry.getKey());
+            String normalizedKey = key.toLowerCase(Locale.ROOT).replaceAll("[_.-]", "");
+            if (SENSITIVE_KEYS.contains(normalizedKey)) {
+                sanitized.put(key, "[REDACTED]");
+            } else {
+                sanitized.put(key, sanitizeValue(entry.getValue(), depth + 1));
+            }
+        }
+        return sanitized;
+    }
+
+    private Object sanitizeValue(Object value, int depth) {
+        if (value == null || depth >= MAX_SANITIZE_DEPTH) {
+            return value instanceof Map || value instanceof Collection ? "[TRUNCATED]" : value;
+        }
+        if (value instanceof Map<?, ?> nestedMap) {
+            return sanitizeMap(nestedMap, depth);
+        }
+        if (value instanceof Collection<?> nestedCollection) {
+            List<Object> sanitizedItems = new ArrayList<>(nestedCollection.size());
+            for (Object item : nestedCollection) {
+                sanitizedItems.add(sanitizeValue(item, depth + 1));
+            }
+            return sanitizedItems;
+        }
+        return value;
     }
 }

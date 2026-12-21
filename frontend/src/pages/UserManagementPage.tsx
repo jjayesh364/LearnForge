@@ -1,12 +1,58 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { UserPlus } from 'lucide-react';
-import { AlertBanner } from '../components/AlertBanner';
-import { PaginationControls } from '../components/PaginationControls';
+import { Search, UserPlus } from 'lucide-react';
 import { AccountStatusBadge, RoleBadge } from '../components/StatusBadge';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { DataTable, type DataTableColumn } from '../components/ui/DataTable';
+import { PageHeader } from '../components/ui/PageHeader';
 import { adminService } from '../services/adminService';
-import type { AccountStatus, UserRole } from '../types/api';
+import type { AccountStatus, UserResponse, UserRole } from '../types/api';
+
+const USER_COLUMNS: Array<DataTableColumn<UserResponse>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    cell: (u) => <span className="font-semibold text-charcoal">{u.name}</span>,
+  },
+  {
+    id: 'email',
+    header: 'Normalized Email',
+    cell: (u) => <span className="font-mono text-xs text-charcoal-muted">{u.email}</span>,
+  },
+  {
+    id: 'role',
+    header: 'Role',
+    cell: (u) => <RoleBadge role={u.role} />,
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    cell: (u) => <AccountStatusBadge status={u.status} />,
+  },
+  {
+    id: 'created',
+    header: 'Created',
+    cell: (u) => (
+      <span className="whitespace-nowrap font-mono text-xs text-charcoal-subtle tabular-nums">
+        {new Date(u.createdAt).toLocaleDateString()}
+      </span>
+    ),
+  },
+  {
+    id: 'action',
+    header: 'Action',
+    align: 'right',
+    cell: (u) => (
+      <Link
+        to={`/admin/users/${u.id}`}
+        className="text-xs font-semibold text-lavender-deep underline hover:text-charcoal"
+      >
+        Manage ({u.name})
+      </Link>
+    ),
+  },
+];
 
 export function UserManagementPage() {
   const searchId = useId();
@@ -36,43 +82,40 @@ export function UserManagementPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">User Management</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage administrator, faculty, and student accounts.
-          </p>
-        </div>
-        <Link
-          to="/admin/users/new"
-          className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-800"
-        >
-          <UserPlus className="h-4 w-4" aria-hidden="true" />
-          Create User
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow="Administration"
+        title="User Management"
+        description="Manage administrator, faculty, and student accounts across the institution."
+        actions={
+          <Link to="/admin/users/new" className={buttonClasses({ variant: 'primary' })}>
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            Create User
+          </Link>
+        }
+      />
 
       <search>
         <form
           onSubmit={handleFilterSubmit}
-          className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-4 sm:items-end"
+          className="grid gap-4 border border-sand-line bg-sand p-4 sm:grid-cols-4 sm:items-end sm:p-5"
         >
           <div>
-            <label htmlFor={searchId} className="block text-xs font-semibold text-slate-700">
+            <label htmlFor={searchId} className="block text-xs font-semibold text-charcoal">
               Search name or email
             </label>
             <input
               id={searchId}
               type="search"
+              spellCheck={false}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="e.g. student@university.edu"
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal placeholder:text-charcoal-subtle focus:border-charcoal"
             />
           </div>
 
           <div>
-            <label htmlFor={roleId} className="block text-xs font-semibold text-slate-700">
+            <label htmlFor={roleId} className="block text-xs font-semibold text-charcoal">
               Role
             </label>
             <select
@@ -82,7 +125,7 @@ export function UserManagementPage() {
                 setRole(e.target.value as UserRole | '');
                 setPage(0);
               }}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
             >
               <option value="">All roles</option>
               <option value="ADMIN">ADMIN</option>
@@ -92,7 +135,7 @@ export function UserManagementPage() {
           </div>
 
           <div>
-            <label htmlFor={statusId} className="block text-xs font-semibold text-slate-700">
+            <label htmlFor={statusId} className="block text-xs font-semibold text-charcoal">
               Account status
             </label>
             <select
@@ -102,7 +145,7 @@ export function UserManagementPage() {
                 setStatus(e.target.value as AccountStatus | '');
                 setPage(0);
               }}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
             >
               <option value="">All statuses</option>
               <option value="INVITED">INVITED</option>
@@ -112,82 +155,35 @@ export function UserManagementPage() {
             </select>
           </div>
 
-          <button
-            type="submit"
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-          >
+          <Button type="submit" variant="primary" className="w-full sm:w-auto">
+            <Search className="h-4 w-4" aria-hidden="true" />
             Apply Filters
-          </button>
+          </Button>
         </form>
       </search>
 
-      {error ? (
-        <AlertBanner
-          variant="error"
-          message={error instanceof Error ? error.message : 'Failed to load users.'}
-        />
-      ) : null}
-
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        {isLoading ? (
-          <p role="status" aria-live="polite" className="text-sm text-slate-600">
-            Loading user directory...
-          </p>
-        ) : !data || data.items.length === 0 ? (
-          <p className="text-sm text-slate-600">No users matched the current filters.</p>
-        ) : (
-          <>
-            <div tabIndex={0} role="region" aria-label="User directory table" className="table-region">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <caption className="visually-hidden">Registered platform users</caption>
-                <thead className="bg-slate-50 text-xs uppercase text-slate-600">
-                  <tr>
-                    <th scope="col" className="px-3 py-3 font-semibold">Name</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Normalized Email</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Role</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Status</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Created</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.items.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50">
-                      <th scope="row" className="px-3 py-3 font-medium text-slate-900">
-                        {u.name}
-                      </th>
-                      <td className="px-3 py-3 font-mono text-xs text-slate-700">{u.email}</td>
-                      <td className="px-3 py-3">
-                        <RoleBadge role={u.role} />
-                      </td>
-                      <td className="px-3 py-3">
-                        <AccountStatusBadge status={u.status} />
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-600">
-                        {new Date(u.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-3 py-3">
-                        <Link
-                          to={`/admin/users/${u.id}`}
-                          className="text-xs font-semibold text-navy-900 underline hover:text-navy-800"
-                        >
-                          Manage ({u.name})
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <PaginationControls
-              page={data.page}
-              totalPages={data.totalPages}
-              totalElements={data.totalElements}
-              onPageChange={setPage}
-            />
-          </>
-        )}
-      </div>
+      <DataTable
+        columns={USER_COLUMNS}
+        data={data?.items ?? []}
+        getRowKey={(u) => u.id}
+        caption="Registered platform users"
+        ariaLabel="User directory table"
+        isLoading={isLoading}
+        loadingLabel="Loading user directory..."
+        errorMessage={error ? (error instanceof Error ? error.message : 'Failed to load users.') : null}
+        emptyTitle="No users matched the current filters"
+        emptyDescription="Adjust search keywords, role, or account status filters to view matching records."
+        pagination={
+          data
+            ? {
+                page: data.page,
+                totalPages: data.totalPages,
+                totalElements: data.totalElements,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

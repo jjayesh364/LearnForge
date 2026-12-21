@@ -13,8 +13,14 @@ import { CreateUserPage } from './pages/CreateUserPage';
 import { UserDetailsPage } from './pages/UserDetailsPage';
 import { AccountLockManagementPage } from './pages/AccountLockManagementPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { AdminCourseGenerationWizardPage } from './pages/AdminCourseGenerationWizardPage';
+import { AdminCourseReviewStudioPage } from './pages/AdminCourseReviewStudioPage';
+import { AdminCourseStudioPage } from './pages/AdminCourseStudioPage';
+import { AdminOfferingsPage } from './pages/AdminOfferingsPage';
 import { FacultyLandingPage } from './pages/FacultyLandingPage';
+import { FacultyControlPlanePage } from './pages/FacultyControlPlanePage';
 import { StudentLandingPage } from './pages/StudentLandingPage';
+import { StudentCourseWorkspacePage } from './pages/StudentCourseWorkspacePage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -31,8 +37,8 @@ function RoleHomeRedirect() {
   const { user, isLoading } = useAuth();
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
-        <p className="text-sm font-medium text-slate-600">Loading platform...</p>
+      <div className="flex min-h-screen items-center justify-center bg-cream" role="status" aria-live="polite">
+        <p className="text-sm font-medium text-charcoal-muted">Loading platform...</p>
       </div>
     );
   }
@@ -79,6 +85,10 @@ export function AppRoutes() {
         <Route path="/admin/users/:id" element={<UserDetailsPage />} />
         <Route path="/admin/locks" element={<AccountLockManagementPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
+        <Route path="/admin/courses" element={<AdminCourseStudioPage />} />
+        <Route path="/admin/courses/:courseId/generate" element={<AdminCourseGenerationWizardPage />} />
+        <Route path="/admin/courses/:courseId/versions/:versionId/review" element={<AdminCourseReviewStudioPage />} />
+        <Route path="/admin/offerings" element={<AdminOfferingsPage />} />
       </Route>
 
       <Route
@@ -89,6 +99,7 @@ export function AppRoutes() {
         }
       >
         <Route path="/faculty" element={<FacultyLandingPage />} />
+        <Route path="/faculty/control-plane" element={<FacultyControlPlanePage />} />
       </Route>
 
       <Route
@@ -99,6 +110,7 @@ export function AppRoutes() {
         }
       >
         <Route path="/student" element={<StudentLandingPage />} />
+        <Route path="/student/offerings/:offeringId" element={<StudentCourseWorkspacePage />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

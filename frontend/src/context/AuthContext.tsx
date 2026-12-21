@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiClientError } from '../api/client';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { authService, type LoginPayload } from '../services/authService';
 import type { UserResponse } from '../types/api';
 
@@ -14,43 +14,69 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  // Optional lookup preserves standalone <AuthProvider> rendering (e.g. LoginPage unit tests)
+  // while clearing the shared QueryClient cache whenever App/QueryClientProvider is present.
+  const queryClient = useContext(QueryClientContext);
   const [user, setUser] = useState<UserResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const activeUserIdRef = useRef<string | null>(null);
+
+  const resetQueryCache = useCallback(async () => {
+    if (!queryClient) {
+      return;
+    }
+    await queryClient.cancelQueries();
+    queryClient.clear();
+  }, [queryClient]);
 
   const refreshUser = useCallback(async (): Promise<UserResponse | null> => {
     try {
       const current = await authService.getCurrentUser();
+      const prevId = activeUserIdRef.current;
+      if (prevId !== null && prevId !== current.id) {
+        await resetQueryCache();
+      }
+      activeUserIdRef.current = current.id;
       setUser(current);
       return current;
-    } catch (error) {
-      if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
-        setUser(null);
-        return null;
-      }
+    } catch {
+      const prevId = activeUserIdRef.current;
+      activeUserIdRef.current = null;
       setUser(null);
+      if (prevId !== null) {
+        await resetQueryCache();
+      }
       return null;
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [resetQueryCache]);
 
   useEffect(() => {
     void refreshUser();
   }, [refreshUser]);
 
-  const login = useCallback(async (payload: LoginPayload): Promise<UserResponse> => {
-    const authenticated = await authService.login(payload);
-    setUser(authenticated);
-    return authenticated;
-  }, []);
+  const login = useCallback(
+    async (payload: LoginPayload): Promise<UserResponse> => {
+      const authenticated = await authService.login(payload);
+      await resetQueryCache();
+      activeUserIdRef.current = authenticated.id;
+      setUser(authenticated);
+      return authenticated;
+    },
+    [resetQueryCache],
+  );
 
   const logout = useCallback(async (): Promise<void> => {
     try {
       await authService.logout();
     } finally {
+      // Clear user first so protected-route query observers unmount before the cache wipe.
+      activeUserIdRef.current = null;
       setUser(null);
+      await resetQueryCache();
     }
-  }, []);
+  }, [resetQueryCache]);
 
   return (
     <AuthContext.Provider value={{ user, isLoading, login, logout, refreshUser }}>

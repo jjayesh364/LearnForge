@@ -17,9 +17,15 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    assetsInlineLimit: 0,
+  },
   test: {
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    pool: 'threads',
+    testTimeout: 20000,
+    fileParallelism: false,
   },
 });

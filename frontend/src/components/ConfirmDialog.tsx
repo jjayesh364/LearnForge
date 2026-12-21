@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { Button } from './ui/Button';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -55,39 +56,33 @@ export function ConfirmDialog({
           onCancel();
         }
       }}
-      className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl"
+      className="w-full max-w-md rounded-panel border border-sand-strong bg-cream p-6 text-charcoal shadow-xl"
     >
-      <h1 id={titleId} className="text-lg font-semibold text-slate-900">
+      <h1 id={titleId} className="font-display text-xl font-bold tracking-tight text-charcoal">
         {title}
       </h1>
-      <p id={descId} className="mt-2 text-sm text-slate-600">
+      <p id={descId} className="mt-2 text-sm leading-relaxed text-charcoal-muted">
         {description}
       </p>
 
       {children ? <div className="mt-4">{children}</div> : null}
 
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <button
-          type="button"
+      <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+        <Button
+          variant="outline"
           autoFocus={destructive}
           disabled={isSubmitting}
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           {cancelLabel}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant={destructive ? 'danger' : 'primary'}
           disabled={isSubmitting}
           onClick={onConfirm}
-          className={
-            destructive
-              ? 'rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50'
-              : 'rounded-lg bg-navy-900 px-4 py-2 text-sm font-medium text-white hover:bg-navy-800 disabled:opacity-50'
-          }
         >
           {isSubmitting ? 'Processing...' : confirmLabel}
-        </button>
+        </Button>
       </div>
     </dialog>
   );

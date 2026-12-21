@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+    background-color: #F9FAFB;
+    color: #111827;
+  }
+
+  :focus-visible {
+    outline: 2px solid #4F46E5;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+dialog.learn-drawer {
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: min(19rem, 86vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: #FFFFFF;
+}
+
+dialog.learn-drawer::backdrop {
+  background: rgba(17, 24, 39, 0.45);
+}

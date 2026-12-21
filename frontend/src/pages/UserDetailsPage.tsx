@@ -1,13 +1,59 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
 import { ApiClientError } from '../api/client';
 import { AlertBanner } from '../components/AlertBanner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AccountStatusBadge, LockStatusBadge, RoleBadge } from '../components/StatusBadge';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { DataTable, type DataTableColumn } from '../components/ui/DataTable';
+import { ErrorState, LoadingState } from '../components/ui/LoadingState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { StatusPill } from '../components/ui/StatusPill';
+import { Tabs } from '../components/ui/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { adminService } from '../services/adminService';
-import type { IssuedTokenResponse } from '../types/api';
+import type { AccountLockResponse, IssuedTokenResponse } from '../types/api';
+
+const LOCK_HISTORY_COLUMNS: Array<DataTableColumn<AccountLockResponse>> = [
+  {
+    id: 'status',
+    header: 'Status',
+    cell: (lock) => <LockStatusBadge status={lock.status} />,
+  },
+  {
+    id: 'source',
+    header: 'Source',
+    cell: (lock) => <span className="font-mono text-xs text-charcoal-muted">{lock.lockSource}</span>,
+  },
+  {
+    id: 'reason',
+    header: 'Lock Reason',
+    cell: (lock) => <span className="text-sm text-charcoal">{lock.lockReason}</span>,
+  },
+  {
+    id: 'lockedAt',
+    header: 'Locked At',
+    cell: (lock) => (
+      <span className="whitespace-nowrap font-mono text-xs text-charcoal-subtle tabular-nums">
+        {new Date(lock.lockedAt).toLocaleString()}
+      </span>
+    ),
+  },
+  {
+    id: 'resolution',
+    header: 'Resolution',
+    cell: (lock) => (
+      <span className="text-xs text-charcoal-muted">
+        {lock.resolutionReason
+          ? `${lock.resolutionReason} (by ${lock.unlockedByName ?? 'Admin'})`
+          : 'Pending admin review'}
+      </span>
+    ),
+  },
+];
 
 export function UserDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -103,19 +149,19 @@ export function UserDetailsPage() {
   });
 
   if (isLoading) {
-    return (
-      <div role="status" aria-live="polite" className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
-        Loading user details...
-      </div>
-    );
+    return <LoadingState label="Loading user details..." rows={5} />;
   }
 
   if (error || !data) {
     return (
-      <AlertBanner
-        variant="error"
+      <ErrorState
         title="Unable to load user"
         message={error instanceof Error ? error.message : 'User record not found.'}
+        action={
+          <Link to="/admin/users" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+            Back to Users
+          </Link>
+        }
       />
     );
   }
@@ -126,153 +172,162 @@ export function UserDetailsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">{target.name}</h1>
-          <p className="mt-1 font-mono text-sm text-slate-600">{target.email}</p>
-        </div>
-        <Link to="/admin/users" className="text-sm font-semibold text-navy-900 underline">
-          Back to Users
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow="User Profile"
+        title={target.name}
+        description={target.email}
+        actions={
+          <Link to="/admin/users" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to Users
+          </Link>
+        }
+      />
 
       {actionError ? <AlertBanner variant="error" message={actionError} /> : null}
       {actionSuccess ? <AlertBanner variant="success" message={actionSuccess} /> : null}
 
       {issuedToken ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-          <p className="font-semibold">One-time {issuedToken.tokenType} link (shown once):</p>
-          <p className="mt-2 rounded bg-white p-2.5 font-mono text-xs text-slate-900 break-all">
-            {`${window.location.origin}/activate?token=${encodeURIComponent(issuedToken.oneTimeToken)}`}
-          </p>
-        </div>
+        <Card className="border-olive-border bg-olive-tint">
+          <CardContent className="space-y-2 p-4">
+            <p className="text-sm font-semibold text-olive">
+              One-time {issuedToken.tokenType} link (shown once):
+            </p>
+            <p className="rounded-control border border-olive-border bg-cream p-2.5 font-mono text-xs text-charcoal break-all">
+              {`${window.location.origin}/activate?token=${encodeURIComponent(issuedToken.oneTimeToken)}`}
+            </p>
+          </CardContent>
+        </Card>
       ) : null}
 
-      <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <p className="text-xs font-medium text-slate-500">User ID</p>
-          <p className="mt-1 font-mono text-xs text-slate-800">{target.id}</p>
-        </div>
-        <div>
-          <p className="text-xs font-medium text-slate-500">Role</p>
-          <div className="mt-1">
-            <RoleBadge role={target.role} />
+      <Card className="bg-sand">
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">User ID</p>
+            <p className="mt-1.5 font-mono text-xs text-charcoal break-all">{target.id}</p>
           </div>
-        </div>
-        <div>
-          <p className="text-xs font-medium text-slate-500">Status</p>
-          <div className="mt-1">
-            <AccountStatusBadge status={target.status} />
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">Role</p>
+            <div className="mt-1.5">
+              <RoleBadge role={target.role} />
+            </div>
           </div>
-        </div>
-        <div>
-          <p className="text-xs font-medium text-slate-500">Password Rotation Pending</p>
-          <p className="mt-1 text-sm font-semibold text-slate-900">{target.mustChangePassword ? 'Yes' : 'No'}</p>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">Administrative Controls</h2>
-        <div className="mt-4 flex flex-wrap gap-3">
-          {target.status === 'ACTIVE' && !isSelf ? (
-            <button
-              type="button"
-              onClick={() => setConfirmStatusAction('INACTIVE')}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-            >
-              Deactivate Account
-            </button>
-          ) : null}
-
-          {target.status === 'INACTIVE' ? (
-            <button
-              type="button"
-              onClick={() => setConfirmStatusAction('ACTIVE')}
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
-            >
-              Activate Account
-            </button>
-          ) : null}
-
-          {(target.status === 'INVITED' || target.status === 'ACTIVE') ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReissue(true)}
-              className="rounded-lg border border-navy-800 bg-white px-4 py-2 text-sm font-medium text-navy-900 hover:bg-slate-50"
-            >
-              {target.status === 'INVITED' ? 'Reissue Activation Token' : 'Issue Password Reset Token'}
-            </button>
-          ) : null}
-
-          {target.status !== 'LOCKED_INTEGRITY' && !isSelf ? (
-            <button
-              type="button"
-              onClick={() => setLockDialogOpen(true)}
-              className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800"
-            >
-              Lock Account
-            </button>
-          ) : null}
-
-          {activeLock ? (
-            <button
-              type="button"
-              onClick={() => setUnlockTargetId(activeLock.id)}
-              className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-medium text-white hover:bg-navy-800"
-            >
-              Unlock Active Lock
-            </button>
-          ) : null}
-        </div>
-        {isSelf ? (
-          <p className="mt-3 text-xs text-slate-500">
-            Self-deactivation and self-locking are blocked by server policy.
-          </p>
-        ) : null}
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 id="lock-history-heading" className="text-base font-semibold text-slate-900">
-          Account Lock History
-        </h2>
-        {data.lockHistory.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-600">No lock events recorded for this account.</p>
-        ) : (
-          <div tabIndex={0} role="region" aria-labelledby="lock-history-heading" className="table-region mt-4">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <caption className="visually-hidden">Account lock and unlock history</caption>
-              <thead className="bg-slate-50 text-xs uppercase text-slate-600">
-                <tr>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Status</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Source</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Lock Reason</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Locked At</th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">Resolution</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.lockHistory.map((lock) => (
-                  <tr key={lock.id}>
-                    <td className="px-3 py-2.5">
-                      <LockStatusBadge status={lock.status} />
-                    </td>
-                    <td className="px-3 py-2.5 font-mono text-xs text-slate-700">{lock.lockSource}</td>
-                    <td className="px-3 py-2.5 text-slate-800">{lock.lockReason}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-600">
-                      {new Date(lock.lockedAt).toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2.5 text-xs text-slate-700">
-                      {lock.resolutionReason
-                        ? `${lock.resolutionReason} (by ${lock.unlockedByName ?? 'Admin'})`
-                        : 'Pending admin review'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">Status</p>
+            <div className="mt-1.5">
+              <AccountStatusBadge status={target.status} />
+            </div>
           </div>
-        )}
-      </section>
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">
+              Password Rotation Pending
+            </p>
+            <div className="mt-1.5">
+              <StatusPill
+                label={target.mustChangePassword ? 'Yes' : 'No'}
+                tone={target.mustChangePassword ? 'mustard' : 'neutral'}
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Administrative Controls</CardTitle>
+            <CardDescription>Execute audited account status, provisioning, or lock operations.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            {target.status === 'ACTIVE' && !isSelf ? (
+              <Button variant="outline" onClick={() => setConfirmStatusAction('INACTIVE')}>
+                Deactivate Account
+              </Button>
+            ) : null}
+
+            {target.status === 'INACTIVE' ? (
+              <Button variant="success" onClick={() => setConfirmStatusAction('ACTIVE')}>
+                Activate Account
+              </Button>
+            ) : null}
+
+            {target.status === 'INVITED' || target.status === 'ACTIVE' ? (
+              <Button variant="outline" onClick={() => setConfirmReissue(true)}>
+                {target.status === 'INVITED' ? 'Reissue Activation Token' : 'Issue Password Reset Token'}
+              </Button>
+            ) : null}
+
+            {target.status !== 'LOCKED_INTEGRITY' && !isSelf ? (
+              <Button variant="danger" onClick={() => setLockDialogOpen(true)}>
+                Lock Account
+              </Button>
+            ) : null}
+
+            {activeLock ? (
+              <Button variant="primary" onClick={() => setUnlockTargetId(activeLock.id)}>
+                Unlock Active Lock
+              </Button>
+            ) : null}
+          </div>
+          {isSelf ? (
+            <p className="mt-3 text-xs text-charcoal-subtle">
+              Self-deactivation and self-locking are blocked by server policy.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Tabs
+        ariaLabel="User profile inspection sections"
+        defaultValue="locks"
+        items={[
+          {
+            id: 'locks',
+            label: 'Account Lock History',
+            badge: (
+              <span className="bg-sand px-1.5 py-0.5 font-mono text-[11px] font-semibold text-charcoal tabular-nums">
+                {data.lockHistory.length}
+              </span>
+            ),
+            content: (
+              <DataTable
+                columns={LOCK_HISTORY_COLUMNS}
+                data={data.lockHistory}
+                getRowKey={(lock) => lock.id}
+                caption="Account lock and unlock history"
+                ariaLabel="Account lock history"
+                dense
+                emptyTitle="No lock events recorded"
+                emptyDescription="This user account has no manual or integrity lock records."
+              />
+            ),
+          },
+          {
+            id: 'metadata',
+            label: 'Directory Timestamps',
+            content: (
+              <Card>
+                <CardContent className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs font-medium text-charcoal-muted">Account Created</p>
+                    <p className="mt-1 font-mono text-xs text-charcoal tabular-nums">
+                      {new Date(target.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-charcoal-muted">Last Updated</p>
+                    <p className="mt-1 font-mono text-xs text-charcoal tabular-nums">
+                      {new Date(target.updatedAt).toLocaleString()}
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            ),
+          },
+        ]}
+      />
 
       <ConfirmDialog
         open={confirmStatusAction !== null}
@@ -316,8 +371,8 @@ export function UserDetailsPage() {
         onCancel={() => setLockDialogOpen(false)}
       >
         <div>
-          <label htmlFor={lockReasonId} className="block text-sm font-medium text-slate-800">
-            Lock reason <span aria-hidden="true" className="text-red-600">*</span>
+          <label htmlFor={lockReasonId} className="block text-xs font-semibold text-charcoal">
+            Lock reason <span aria-hidden="true" className="text-terracotta">*</span>
           </label>
           <textarea
             id={lockReasonId}
@@ -326,7 +381,7 @@ export function UserDetailsPage() {
             value={lockReason}
             onChange={(e) => setLockReason(e.target.value)}
             placeholder="Describe why this account is being locked..."
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
           />
         </div>
       </ConfirmDialog>
@@ -348,8 +403,8 @@ export function UserDetailsPage() {
         onCancel={() => setUnlockTargetId(null)}
       >
         <div>
-          <label htmlFor={unlockReasonId} className="block text-sm font-medium text-slate-800">
-            Resolution reason <span aria-hidden="true" className="text-red-600">*</span>
+          <label htmlFor={unlockReasonId} className="block text-xs font-semibold text-charcoal">
+            Resolution reason <span aria-hidden="true" className="text-terracotta">*</span>
           </label>
           <textarea
             id={unlockReasonId}
@@ -358,7 +413,7 @@ export function UserDetailsPage() {
             value={resolutionReason}
             onChange={(e) => setResolutionReason(e.target.value)}
             placeholder="Record the verification/review decision..."
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
           />
         </div>
       </ConfirmDialog>

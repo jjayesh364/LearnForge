@@ -1,40 +1,46 @@
+import { CheckCircle2, Clock, Lock, ShieldAlert, Unlock, UserCheck, UserMinus } from 'lucide-react';
 import type { AccountStatus, LockStatus, UserRole } from '../types/api';
+import { StatusPill, type PillTone } from './ui/StatusPill';
 
 export function RoleBadge({ role }: { role: UserRole }) {
-  const styles: Record<UserRole, string> = {
-    ADMIN: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-    FACULTY: 'bg-sky-50 text-sky-800 border-sky-200',
-    STUDENT: 'bg-slate-100 text-slate-800 border-slate-200',
+  const toneMap: Record<UserRole, PillTone> = {
+    ADMIN: 'charcoal',
+    FACULTY: 'lavender',
+    STUDENT: 'mustard',
   };
-  return (
-    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${styles[role]}`}>
-      {role}
-    </span>
-  );
+  return <StatusPill label={role} tone={toneMap[role]} />;
 }
 
 export function AccountStatusBadge({ status }: { status: AccountStatus }) {
-  const styles: Record<AccountStatus, string> = {
-    ACTIVE: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    INVITED: 'bg-amber-50 text-amber-800 border-amber-200',
-    INACTIVE: 'bg-slate-100 text-slate-700 border-slate-300',
-    LOCKED_INTEGRITY: 'bg-red-50 text-red-800 border-red-200',
+  const config: Record<AccountStatus, { tone: PillTone; icon: JSX.Element }> = {
+    ACTIVE: {
+      tone: 'success',
+      icon: <UserCheck className="h-3 w-3" />,
+    },
+    INVITED: {
+      tone: 'mustard',
+      icon: <Clock className="h-3 w-3" />,
+    },
+    INACTIVE: {
+      tone: 'neutral',
+      icon: <UserMinus className="h-3 w-3" />,
+    },
+    LOCKED_INTEGRITY: {
+      tone: 'danger',
+      icon: <ShieldAlert className="h-3 w-3" />,
+    },
   };
-  return (
-    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${styles[status]}`}>
-      {status}
-    </span>
-  );
+  const { tone, icon } = config[status];
+  return <StatusPill label={status} tone={tone} icon={icon} />;
 }
 
 export function LockStatusBadge({ status }: { status: LockStatus }) {
-  const style =
-    status === 'ACTIVE_LOCK'
-      ? 'bg-red-50 text-red-800 border-red-200'
-      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
-  return (
-    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${style}`}>
-      {status}
-    </span>
-  );
+  if (status === 'ACTIVE_LOCK') {
+    return <StatusPill label={status} tone="danger" icon={<Lock className="h-3 w-3" />} />;
+  }
+  return <StatusPill label={status} tone="success" icon={<Unlock className="h-3 w-3" />} />;
+}
+
+export function VerificationBadge({ label }: { label: string }) {
+  return <StatusPill label={label} tone="lavender" icon={<CheckCircle2 className="h-3 w-3" />} />;
 }

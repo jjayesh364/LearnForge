@@ -10,9 +10,10 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
-      connection-timeout: 5000
+      pool-name: learnforge-app-pool
+      maximum-pool-size: ${DB_APP_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_APP_POOL_MIN_IDLE:2}
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:5000}
 
   jpa:
     open-in-view: false
@@ -24,9 +25,16 @@ spring:
           time_zone: UTC
 
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: false
-    locations: classpath:db/migration
+    locations: classpath:db/migration/common,classpath:db/migration/postgresql
+
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: ${AI_UPLOAD_MAX_FILE_SIZE:16MB}
+      max-request-size: ${AI_UPLOAD_MAX_REQUEST_SIZE:256MB}
+      file-size-threshold: ${AI_UPLOAD_FILE_SIZE_THRESHOLD:64KB}
 
   session:
     store-type: jdbc
@@ -79,3 +87,76 @@ app:
     admin-name: ${BOOTSTRAP_ADMIN_NAME:}
     admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
     admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+  datasource:
+    triple-pool:
+      enabled: ${DB_TRIPLE_POOL_ENABLED:true}
+    faculty:
+      url: ${DB_FACULTY_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:assessment_platform}}
+      username: ${DB_FACULTY_USERNAME:assessment_faculty}
+      password: ${DB_FACULTY_PASSWORD:}
+      maximum-pool-size: ${DB_FACULTY_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_FACULTY_POOL_MIN_IDLE:2}
+      connection-timeout-ms: ${DB_POOL_CONNECTION_TIMEOUT_MS:5000}
+    student:
+      url: ${DB_STUDENT_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:assessment_platform}}
+      username: ${DB_STUDENT_USERNAME:assessment_student}
+      password: ${DB_STUDENT_PASSWORD:}
+      maximum-pool-size: ${DB_STUDENT_POOL_MAX_SIZE:15}
+      minimum-idle: ${DB_STUDENT_POOL_MIN_IDLE:2}
+      connection-timeout-ms: ${DB_POOL_CONNECTION_TIMEOUT_MS:5000}
+  db-assertion:
+    enabled: ${DB_ASSERTION_ENABLED:true}
+    active-key-version: ${DB_ASSERTION_ACTIVE_KEY_VERSION:1}
+    ttl-ms: ${DB_ASSERTION_TTL_MS:10000}
+    database-name: ${DB_NAME:assessment_platform}
+    hmac-keys:
+      "1": ${DB_ASSERTION_HMAC_KEY_1:}
+      "2": ${DB_ASSERTION_HMAC_KEY_2:}
+      "3": ${DB_ASSERTION_HMAC_KEY_3:}
+  nonce-purge:
+    enabled: ${DB_NONCE_PURGE_ENABLED:true}
+    batch-size: ${DB_NONCE_PURGE_BATCH_SIZE:1000}
+    fixed-delay-ms: ${DB_NONCE_PURGE_FIXED_DELAY_MS:60000}
+  coding:
+    validation-queue-timeout-seconds: ${CODING_VALIDATION_QUEUE_TIMEOUT_SECONDS:45}
+    validation-stale-lease-grace-seconds: ${CODING_VALIDATION_STALE_LEASE_GRACE_SECONDS:15}
+  ai:
+    provider: ${AI_PROVIDER:gemini}
+    rate-limit:
+      max-requests: ${AI_RATE_LIMIT_MAX_REQUESTS:10}
+      window-seconds: ${AI_RATE_LIMIT_WINDOW_SECONDS:60}
+      cooldown-seconds: ${AI_RATE_LIMIT_COOLDOWN_SECONDS:60}
+      max-buckets: ${AI_RATE_LIMIT_MAX_BUCKETS:2000}
+      cleanup-interval-ms: ${AI_RATE_LIMIT_CLEANUP_INTERVAL_MS:60000}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:5000}
+      request-timeout-ms: ${GEMINI_REQUEST_TIMEOUT_MS:30000}
+      max-retries: ${GEMINI_MAX_RETRIES:2}
+      retry-backoff-ms: ${GEMINI_RETRY_BACKOFF_MS:250}
+      max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:4096}
+      temperature: ${GEMINI_TEMPERATURE:0.2}
+      max-study-material-prompt-chars: ${GEMINI_MAX_STUDY_MATERIAL_PROMPT_CHARS:24000}
+      max-blueprint-syllabus-chars: ${GEMINI_MAX_BLUEPRINT_SYLLABUS_CHARS:30000}
+      max-chapter-syllabus-chars: ${GEMINI_MAX_CHAPTER_SYLLABUS_CHARS:15000}
+    upload:
+      max-pdf-bytes: ${AI_UPLOAD_MAX_PDF_BYTES:10485760}
+      max-pdf-pages: ${AI_UPLOAD_MAX_PDF_PAGES:40}
+      max-presentation-bytes: ${AI_UPLOAD_MAX_PRESENTATION_BYTES:15728640}
+      max-presentation-slides: ${AI_UPLOAD_MAX_PRESENTATION_SLIDES:150}
+      max-total-presentation-slides: ${AI_UPLOAD_MAX_TOTAL_PRESENTATION_SLIDES:4500}
+      max-docx-bytes: ${AI_UPLOAD_MAX_DOCX_BYTES:10485760}
+      max-text-file-bytes: ${AI_UPLOAD_MAX_TEXT_FILE_BYTES:2097152}
+      max-study-material-files: ${AI_UPLOAD_MAX_STUDY_MATERIAL_FILES:30}
+      max-total-upload-bytes: ${AI_UPLOAD_MAX_TOTAL_UPLOAD_BYTES:268435456}
+      max-extracted-chars: ${AI_UPLOAD_MAX_EXTRACTED_CHARS:30000}
+      max-presentation-extracted-chars: ${AI_UPLOAD_MAX_PRESENTATION_EXTRACTED_CHARS:100000}
+      max-total-presentation-extracted-chars: ${AI_UPLOAD_MAX_TOTAL_PRESENTATION_EXTRACTED_CHARS:2000000}
+      max-total-extracted-chars: ${AI_UPLOAD_MAX_TOTAL_EXTRACTED_CHARS:2500000}
+      parser-timeout-ms: ${AI_UPLOAD_PARSER_TIMEOUT_MS:15000}
+      pptx-max-zip-entries: ${AI_UPLOAD_PPTX_MAX_ZIP_ENTRIES:500}
+      pptx-max-entry-uncompressed-bytes: ${AI_UPLOAD_PPTX_MAX_ENTRY_BYTES:10485760}
+      pptx-max-total-uncompressed-bytes: ${AI_UPLOAD_PPTX_MAX_TOTAL_BYTES:33554432}
+      pptx-min-inflate-ratio: ${AI_UPLOAD_PPTX_MIN_INFLATE_RATIO:0.01}

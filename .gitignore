@@ -8,6 +8,7 @@
 
 # Java / Maven
 backend/target/
+execution-worker/target/
 backend/.mvn/timing.properties
 *.class
 *.jar
@@ -30,3 +31,5 @@ frontend/coverage/
 .project
 .DS_Store
 Thumbs.db
+
+.env.local

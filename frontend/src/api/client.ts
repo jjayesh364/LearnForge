@@ -135,3 +135,95 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   return (await response.json()) as T;
 }
+
+function parseErrorPayload(status: number, rawText: string): ApiErrorPayload {
+  const fallback: ApiErrorPayload = {
+    status,
+    errorCode: 'HTTP_ERROR',
+    message: `Request failed with status ${status}.`,
+  };
+  if (!rawText) {
+    return fallback;
+  }
+  try {
+    const body = JSON.parse(rawText) as Partial<ApiErrorPayload>;
+    return {
+      status: body.status ?? status,
+      errorCode: body.errorCode ?? 'HTTP_ERROR',
+      message: body.message ?? fallback.message,
+      fieldErrors: body.fieldErrors ?? null,
+      path: body.path,
+      timestamp: body.timestamp,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  const sendOnce = async (
+    forceCsrfRefresh: boolean,
+  ): Promise<{ status: number; responseText: string }> => {
+    const token = await ensureCsrfToken(forceCsrfRefresh);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', path, true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (token) {
+        xhr.setRequestHeader('X-XSRF-TOKEN', token);
+      }
+      if (onProgress && xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+          }
+        };
+      }
+      xhr.onload = () => {
+        resolve({ status: xhr.status, responseText: xhr.responseText });
+      };
+      xhr.onerror = () => {
+        reject(
+          new ApiClientError({
+            status: 0,
+            errorCode: 'NETWORK_ERROR',
+            message: 'Network error while uploading syllabus document.',
+          }),
+        );
+      };
+      xhr.onabort = () => {
+        reject(
+          new ApiClientError({
+            status: 0,
+            errorCode: 'UPLOAD_ABORTED',
+            message: 'Document upload was cancelled.',
+          }),
+        );
+      };
+      xhr.send(formData);
+    });
+  };
+
+  let result = await sendOnce(false);
+  if (result.status === 403) {
+    const payload = parseErrorPayload(result.status, result.responseText);
+    if (!payload.errorCode || payload.errorCode === 'HTTP_ERROR' || payload.errorCode === 'ACCESS_DENIED') {
+      result = await sendOnce(true);
+    }
+  }
+
+  if (result.status < 200 || result.status >= 300) {
+    throw new ApiClientError(parseErrorPayload(result.status, result.responseText));
+  }
+
+  onProgress?.(100);
+  if (!result.responseText) {
+    return undefined as T;
+  }
+  return JSON.parse(result.responseText) as T;
+}

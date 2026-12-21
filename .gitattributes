@@ -1,0 +1,1 @@
+execution-worker/src/main/resources/seccomp/seccomp-java-sandbox.json text eol=lf

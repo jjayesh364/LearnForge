@@ -1,8 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Check } from 'lucide-react';
+import { ArrowLeft, Check, Copy } from 'lucide-react';
 import { ApiClientError } from '../api/client';
 import { AlertBanner } from '../components/AlertBanner';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
 import { adminService } from '../services/adminService';
 import type { CreateUserResponse, UserRole } from '../types/api';
 
@@ -70,116 +73,123 @@ export function CreateUserPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Create User Account</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Provision an invited account with a single-use cryptographic activation token (no email server is configured in Phase 1).
-          </p>
-        </div>
-        <Link to="/admin/users" className="text-sm font-semibold text-navy-900 underline">
-          Back to Users
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow="User Provisioning"
+        title="Create User Account"
+        description="Provision an invited account with a single-use cryptographic activation token (no email server is configured in Phase 1)."
+        actions={
+          <Link to="/admin/users" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to Users
+          </Link>
+        }
+      />
 
       {error ? <AlertBanner variant="error" message={error} /> : null}
 
       {created ? (
-        <section className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-6">
-          <h2 className="text-base font-bold text-emerald-950">
-            Account Provisioned: {created.user.name} ({created.user.email})
-          </h2>
-          <p className="text-sm text-emerald-900">
-            Deliver this single-use activation link securely to the user. Only the SHA-256 hash is stored in PostgreSQL;{' '}
-            <strong>this token cannot be viewed again after leaving this page.</strong>
-          </p>
+        <Card className="border-olive-border bg-olive-tint">
+          <CardContent className="space-y-4">
+            <h2 className="font-display text-lg font-bold text-charcoal">
+              Account Provisioned: {created.user.name} ({created.user.email})
+            </h2>
+            <p className="text-sm leading-relaxed text-olive">
+              Deliver this single-use activation link securely to the user. Only the SHA-256 hash is stored in PostgreSQL;{' '}
+              <strong>this token cannot be viewed again after leaving this page.</strong>
+            </p>
 
-          <div className="rounded-lg border border-emerald-300 bg-white p-3 font-mono text-xs text-slate-900 break-all">
-            {activationLink}
-          </div>
+            <div className="rounded-control border border-olive-border bg-cream p-3 font-mono text-xs text-charcoal break-all">
+              {activationLink}
+            </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={copyActivationLink}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-900"
-            >
-              {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-              {copied ? 'Copied link' : 'Copy activation link'}
-            </button>
-            <Link
-              to={`/admin/users/${created.user.id}`}
-              className="rounded-lg border border-emerald-700 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-            >
-              View User Details
-            </Link>
-            <span className="text-xs text-emerald-900">
-              Expires: {new Date(created.provisioningToken.expiresAt).toLocaleString()}
-            </span>
-          </div>
-        </section>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="success" size="sm" onClick={copyActivationLink}>
+                {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                {copied ? 'Copied link' : 'Copy activation link'}
+              </Button>
+              <Link
+                to={`/admin/users/${created.user.id}`}
+                className={buttonClasses({ variant: 'outline', size: 'sm' })}
+              >
+                View User Details
+              </Link>
+              <span className="font-mono text-xs text-olive tabular-nums">
+                Expires: {new Date(created.provisioningToken.expiresAt).toLocaleString()}
+              </span>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div>
-          <label htmlFor={nameId} className="block text-sm font-medium text-slate-800">
-            Full name <span aria-hidden="true" className="text-red-600">*</span>
-          </label>
-          <input
-            id={nameId}
-            name="name"
-            type="text"
-            autoComplete="name"
-            minLength={2}
-            maxLength={150}
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-slate-900"
-          />
-        </div>
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Account Details</CardTitle>
+            <CardDescription>Assign an institutional email and platform role.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label htmlFor={nameId} className="block text-xs font-semibold text-charcoal">
+                Full name <span aria-hidden="true" className="text-terracotta">*</span>
+              </label>
+              <input
+                id={nameId}
+                name="name"
+                type="text"
+                autoComplete="name"
+                minLength={2}
+                maxLength={150}
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3.5 py-2.5 text-sm text-charcoal focus:border-charcoal"
+              />
+            </div>
 
-        <div>
-          <label htmlFor={emailId} className="block text-sm font-medium text-slate-800">
-            Institutional email <span aria-hidden="true" className="text-red-600">*</span>
-          </label>
-          <input
-            id={emailId}
-            name="email"
-            type="email"
-            spellCheck={false}
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-slate-900"
-          />
-        </div>
+            <div>
+              <label htmlFor={emailId} className="block text-xs font-semibold text-charcoal">
+                Institutional email <span aria-hidden="true" className="text-terracotta">*</span>
+              </label>
+              <input
+                id={emailId}
+                name="email"
+                type="email"
+                spellCheck={false}
+                autoCapitalize="none"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3.5 py-2.5 text-sm text-charcoal focus:border-charcoal"
+              />
+            </div>
 
-        <div>
-          <label htmlFor={roleId} className="block text-sm font-medium text-slate-800">
-            Assigned role <span aria-hidden="true" className="text-red-600">*</span>
-          </label>
-          <select
-            id={roleId}
-            name="role"
-            value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
-            className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900"
-          >
-            <option value="STUDENT">STUDENT</option>
-            <option value="FACULTY">FACULTY</option>
-            <option value="ADMIN">ADMIN</option>
-          </select>
-        </div>
+            <div>
+              <label htmlFor={roleId} className="block text-xs font-semibold text-charcoal">
+                Assigned role <span aria-hidden="true" className="text-terracotta">*</span>
+              </label>
+              <select
+                id={roleId}
+                name="role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as UserRole)}
+                className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3.5 py-2.5 text-sm text-charcoal focus:border-charcoal"
+              >
+                <option value="STUDENT">STUDENT</option>
+                <option value="FACULTY">FACULTY</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-lg bg-navy-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-50"
-        >
-          {submitting ? 'Provisioning...' : 'Create Account & Generate Token'}
-        </button>
-      </form>
+            <div className="pt-1">
+              <Button type="submit" disabled={submitting}>
+                {submitting ? 'Provisioning...' : 'Create Account & Generate Token'}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }
