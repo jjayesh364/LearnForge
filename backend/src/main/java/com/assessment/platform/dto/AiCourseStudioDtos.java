@@ -402,9 +402,48 @@ public final class AiCourseStudioDtos {
 
     public record AcceptCodingRepairProposalRequest(@NotNull Instant expectedUpdatedAt) { }
 
-    public record CodingRepairProposalDto(UUID id, UUID problemId, String correctionScope, String source, String status,
+    public record RebaseCodingRepairProposalRequest(
+            @NotNull Instant expectedUpdatedAt,
+            java.util.Map<String, String> conflictResolutions) { }
+
+    public record CodingRepairProposalDto(
+            UUID id, UUID problemId, String correctionScope, String source, String status,
             Instant baseUpdatedAt, SaveFullCodingProblemRequest proposedAssessment, List<String> changedFields,
+            UUID createdByUserId, Instant createdAt, UUID resolvedByUserId, Instant resolvedAt,
+            Long baseRevisionNumber, Long currentRevisionNumber,
+            SaveFullCodingProblemRequest baseAssessment,
+            com.assessment.platform.service.AssessmentThreeWayMerge.ConflictReport conflictReport) {
+        public CodingRepairProposalDto(
+                UUID id, UUID problemId, String correctionScope, String source, String status,
+                Instant baseUpdatedAt, SaveFullCodingProblemRequest proposedAssessment, List<String> changedFields,
+                UUID createdByUserId, Instant createdAt, UUID resolvedByUserId, Instant resolvedAt) {
+            this(id, problemId, correctionScope, source, status, baseUpdatedAt, proposedAssessment,
+                    changedFields, createdByUserId, createdAt, resolvedByUserId, resolvedAt,
+                    null, null, null, null);
+        }
+    }
+
+    public record AssessmentRevisionDto(
+            UUID id, UUID assessmentId, String assessmentType, long revisionNumber, String source,
+            List<String> changedFields, UUID actorUserId, Instant createdAt,
+            com.assessment.platform.service.AssessmentThreeWayMerge.AssessmentSnapshot snapshot) { }
+
+    public record AssessmentRepairProposalDto(
+            UUID id, UUID assessmentId, String source, String status,
+            long baseRevisionNumber, long currentRevisionNumber,
+            Instant baseUpdatedAt, Instant currentUpdatedAt,
+            com.assessment.platform.service.AssessmentThreeWayMerge.AssessmentSnapshot baseAssessment,
+            com.assessment.platform.service.AssessmentThreeWayMerge.AssessmentSnapshot proposedAssessment,
+            List<String> changedFields,
+            com.assessment.platform.service.AssessmentThreeWayMerge.ConflictReport conflictReport,
             UUID createdByUserId, Instant createdAt, UUID resolvedByUserId, Instant resolvedAt) { }
+
+    public record CreateManualAssessmentRepairProposalRequest(
+            @NotNull com.assessment.platform.service.AssessmentThreeWayMerge.AssessmentSnapshot assessment) { }
+
+    public record AcceptAssessmentRepairProposalRequest(
+            @NotNull Instant expectedUpdatedAt,
+            java.util.Map<String, String> conflictResolutions) { }
 
     public record CodingAssessmentRevisionDto(UUID id, UUID problemId, int revisionNumber, String source,
             List<String> changedFields, String validationStatus, String approvalStatus, UUID actorUserId,

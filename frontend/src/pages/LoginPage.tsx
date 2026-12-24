@@ -176,11 +176,18 @@ export function LoginPage() {
         </Button>
       </form>
 
-      <div className="mt-6 border-t border-sand-strong/60 pt-4 text-center text-xs text-charcoal-muted">
-        Have an administrator-issued activation or reset token?{' '}
-        <Link to="/activate" className="font-semibold text-lavender-deep underline hover:text-charcoal">
-          Activate account
-        </Link>
+      <div className="mt-6 space-y-2 border-t border-sand-strong/60 pt-4 text-center text-xs text-charcoal-muted">
+        <p>
+          <Link to="/forgot-password" className="font-semibold text-lavender-deep underline hover:text-charcoal">
+            Forgot password or need a new activation email?
+          </Link>
+        </p>
+        <p>
+          Have an activation or reset token?{' '}
+          <Link to="/activate" className="font-semibold text-lavender-deep underline hover:text-charcoal">
+            Activate account
+          </Link>
+        </p>
       </div>
     </div>
   );

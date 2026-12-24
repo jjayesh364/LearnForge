@@ -6,6 +6,7 @@ import com.assessment.platform.security.ClientIpResolver;
 import com.assessment.platform.security.PlatformUserDetails;
 import com.assessment.platform.service.AdminCodingValidationService;
 import com.assessment.platform.service.AdminReviewStudioService;
+import com.assessment.platform.service.AssessmentRevisionService;
 import com.assessment.platform.service.CodingAssessmentRepairService;
 import com.assessment.platform.service.AiCourseGenerationService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +38,7 @@ public class AdminAiCourseStudioController {
     private final AdminCodingValidationService codingValidationService;
     private final ClientIpResolver ipResolver;
     private final CodingAssessmentRepairService repairService;
+    private final AssessmentRevisionService assessmentRevisionService;
 
     public AdminAiCourseStudioController(
             AiCourseGenerationService generationService,
@@ -44,11 +46,23 @@ public class AdminAiCourseStudioController {
             AdminCodingValidationService codingValidationService,
             ClientIpResolver ipResolver,
             CodingAssessmentRepairService repairService) {
+        this(generationService, reviewStudioService, codingValidationService, ipResolver, repairService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminAiCourseStudioController(
+            AiCourseGenerationService generationService,
+            AdminReviewStudioService reviewStudioService,
+            AdminCodingValidationService codingValidationService,
+            ClientIpResolver ipResolver,
+            CodingAssessmentRepairService repairService,
+            AssessmentRevisionService assessmentRevisionService) {
         this.generationService = generationService;
         this.reviewStudioService = reviewStudioService;
         this.codingValidationService = codingValidationService;
         this.ipResolver = ipResolver;
         this.repairService = repairService;
+        this.assessmentRevisionService = assessmentRevisionService;
     }
 
     @PostMapping(value = "/courses/{courseId}/ai-generate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -210,6 +224,14 @@ public class AdminAiCourseStudioController {
                 problemId, principal.getUserId()));
     }
 
+    @GetMapping("/coding-problems/{problemId}/repair-proposals/pending")
+    public ResponseEntity<AiCourseStudioDtos.CodingRepairProposalDto> getPendingCodingRepairProposal(
+            @PathVariable UUID problemId) {
+        return repairService.pendingProposal(problemId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @PostMapping("/coding-problems/{problemId}/repair-proposals/ai")
     public ResponseEntity<AiCourseStudioDtos.CodingRepairProposalDto> generateCodingRepairProposal(
             @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID problemId,
@@ -229,6 +251,73 @@ public class AdminAiCourseStudioController {
             @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId,
             @Valid @RequestBody AiCourseStudioDtos.AcceptCodingRepairProposalRequest request, HttpServletRequest httpRequest) {
         return ResponseEntity.ok(repairService.accept(proposalId, request.expectedUpdatedAt(), principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @PostMapping("/coding-repair-proposals/{proposalId}/refresh")
+    public ResponseEntity<AiCourseStudioDtos.CodingRepairProposalDto> refreshCodingRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(repairService.refresh(proposalId, principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @PostMapping("/coding-repair-proposals/{proposalId}/rebase")
+    public ResponseEntity<AiCourseStudioDtos.CodingRepairProposalDto> rebaseCodingRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId,
+            @Valid @RequestBody AiCourseStudioDtos.RebaseCodingRepairProposalRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(repairService.rebase(proposalId, request.expectedUpdatedAt(), request.conflictResolutions(),
+                        principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @GetMapping("/assessments/{assessmentId}/repair-proposals/pending")
+    public ResponseEntity<AiCourseStudioDtos.AssessmentRepairProposalDto> getActiveAssessmentRepairProposal(
+            @PathVariable UUID assessmentId) {
+        return assessmentRevisionService.activeProposal(assessmentId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PostMapping("/assessments/{assessmentId}/repair-proposals/manual")
+    public ResponseEntity<AiCourseStudioDtos.AssessmentRepairProposalDto> createManualAssessmentRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID assessmentId,
+            @Valid @RequestBody AiCourseStudioDtos.CreateManualAssessmentRepairProposalRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(assessmentRevisionService.createManualProposal(assessmentId, request, principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @PostMapping("/assessment-repair-proposals/{proposalId}/refresh")
+    public ResponseEntity<AiCourseStudioDtos.AssessmentRepairProposalDto> refreshAssessmentRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(assessmentRevisionService.refresh(proposalId, principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @PostMapping("/assessment-repair-proposals/{proposalId}/rebase")
+    public ResponseEntity<AiCourseStudioDtos.AssessmentRepairProposalDto> rebaseAssessmentRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId,
+            @Valid @RequestBody AiCourseStudioDtos.AcceptAssessmentRepairProposalRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(assessmentRevisionService.rebase(proposalId, request.expectedUpdatedAt(), request.conflictResolutions(),
+                        principal.getUserId(), ipResolver.resolve(httpRequest)));
+    }
+
+    @PostMapping("/assessment-repair-proposals/{proposalId}/accept")
+    public ResponseEntity<java.util.Map<String, Object>> acceptAssessmentRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId,
+            @Valid @RequestBody AiCourseStudioDtos.AcceptAssessmentRepairProposalRequest request, HttpServletRequest httpRequest) {
+        long rev = assessmentRevisionService.accept(proposalId, request.expectedUpdatedAt(), principal.getUserId(), ipResolver.resolve(httpRequest));
+        return ResponseEntity.ok(java.util.Map.of("accepted", true, "revisionNumber", rev));
+    }
+
+    @PostMapping("/assessment-repair-proposals/{proposalId}/reject")
+    public ResponseEntity<Void> rejectAssessmentRepairProposal(
+            @AuthenticationPrincipal PlatformUserDetails principal, @PathVariable UUID proposalId, HttpServletRequest httpRequest) {
+        assessmentRevisionService.reject(proposalId, principal.getUserId(), ipResolver.resolve(httpRequest));
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/assessments/{assessmentId}/revisions")
+    public ResponseEntity<List<AiCourseStudioDtos.AssessmentRevisionDto>> listAssessmentRevisions(
+            @PathVariable UUID assessmentId) {
+        return ResponseEntity.ok(assessmentRevisionService.revisions(assessmentId));
     }
 
     @PostMapping("/coding-repair-proposals/{proposalId}/reject")

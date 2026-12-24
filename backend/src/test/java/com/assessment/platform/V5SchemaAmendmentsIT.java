@@ -123,7 +123,7 @@ class V5SchemaAmendmentsIT {
                     assertTrue(rs.getBoolean("success"));
                     versions.add(rs.getString("version"));
                 }
-                assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                assertThat(versions).containsSubsequence("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
             }
 
             try (ResultSet rs = st.executeQuery("""

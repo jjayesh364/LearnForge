@@ -31,12 +31,14 @@ public class AdminCodingValidationService {
     private static final Logger log = LoggerFactory.getLogger(AdminCodingValidationService.class);
     public static final int DEFAULT_QUEUE_TIMEOUT_SECONDS = 45;
     public static final int DEFAULT_STALE_LEASE_GRACE_SECONDS = 15;
+    public static final int MAX_AUTO_REPAIR_ATTEMPTS = 2;
 
     private final AiCourseStudioJdbcRepository repository;
     private final AuditService auditService;
     private final int queueTimeoutSeconds;
     private final int staleLeaseGraceSeconds;
     private final CodingAssessmentRepairJdbcRepository repairRepository;
+    private CodingAssessmentRepairService repairService;
 
     public AdminCodingValidationService(
             AiCourseStudioJdbcRepository repository,
@@ -62,6 +64,11 @@ public class AdminCodingValidationService {
         this.queueTimeoutSeconds = Math.max(1, queueTimeoutSeconds);
         this.staleLeaseGraceSeconds = Math.max(1, staleLeaseGraceSeconds);
         this.repairRepository = repairRepository;
+    }
+
+    @Autowired(required = false)
+    public void setRepairService(@org.springframework.context.annotation.Lazy CodingAssessmentRepairService repairService) {
+        this.repairService = repairService;
     }
 
     @Transactional
@@ -132,6 +139,10 @@ public class AdminCodingValidationService {
             AiCourseStudioJdbcRepository.ValidationProblemSnapshot snap,
             boolean recoveringTimedOutWorker) {
         repository.findValidationSubmissionStatus(snap.starterValidationSubmissionId()).ifPresent(sub -> {
+            if (!isSubmissionCurrent(problemId, sub.id())) {
+                log.debug("Ignoring stale starter validation submission {} for problem {}", sub.id(), problemId);
+                return;
+            }
             if (isTerminalSubmissionStatus(sub.status())) {
                 if (isStarterCompileFailure(sub.status())) {
                     String reason = "Starter code failed Java 21 compilation in worker (" + sub.status() + ")"
@@ -161,6 +172,10 @@ public class AdminCodingValidationService {
             AiCourseStudioJdbcRepository.ValidationProblemSnapshot snap,
             boolean recoveringTimedOutWorker) {
         repository.findValidationSubmissionStatus(snap.lastValidationSubmissionId()).ifPresent(sub -> {
+            if (!isSubmissionCurrent(problemId, sub.id())) {
+                log.debug("Ignoring stale reference validation submission {} for problem {}", sub.id(), problemId);
+                return;
+            }
             if (isTerminalSubmissionStatus(sub.status())) {
                 if ("PASSED".equals(sub.status()) && sub.totalCount() > 0 && sub.passedCount() == sub.totalCount()) {
                     String msg = "Starter compiled cleanly and reference solution passed "
@@ -190,12 +205,60 @@ public class AdminCodingValidationService {
                             problemId.toString(),
                             Map.of("validationStatus", "INVALID", "submissionStatus", sub.status()),
                             null);
+                    triggerBoundedAutoRepairIfEligible(problemId, adminUserId, msg);
                 }
                 return;
             }
             handleInflightProgressOrStaleTimeout(
                     problemId, sub, "reference solution against public and hidden test cases", recoveringTimedOutWorker);
         });
+    }
+
+    private void triggerBoundedAutoRepairIfEligible(UUID problemId, UUID adminUserId, String failureSummary) {
+        if (repairService == null || repairRepository == null || adminUserId == null) {
+            return;
+        }
+        try {
+            if (repairRepository.hasPendingProposal(problemId)) {
+                return;
+            }
+            // Prefer deterministic independent-oracle correction first (does not consume AI retries)
+            var oracleProposal = repairService.proposeOracleCorrection(problemId, adminUserId, null);
+            if (oracleProposal.isPresent()) {
+                return;
+            }
+            if (repairRepository.countAiRepairProposals(problemId) >= MAX_AUTO_REPAIR_ATTEMPTS) {
+                repository.updateCodingProblemValidationOutcome(
+                        problemId,
+                        "INVALID",
+                        truncate(failureSummary + " Automatic AI repair limit reached (" + MAX_AUTO_REPAIR_ATTEMPTS + " attempts); manual review required.", 1000));
+                return;
+            }
+            String oracleDiag = "";
+            var detailOpt = repository.findReviewCodingProblem(problemId);
+            if (detailOpt.isPresent()) {
+                var d = detailOpt.get();
+                List<CodingAssessmentQualityService.TestCaseInput> cases = new java.util.ArrayList<>();
+                d.publicTestCases().forEach(c -> cases.add(new CodingAssessmentQualityService.TestCaseInput(true, c.inputData(), c.expectedOutput(), c.weight())));
+                d.hiddenTestCases().forEach(c -> cases.add(new CodingAssessmentQualityService.TestCaseInput(false, c.inputData(), c.expectedOutput(), c.weight())));
+                var spec = CodingProblemSpecification.inferAndValidate(d.title(), d.promptMarkdown(), d.inputFormat(), d.outputFormat(), d.constraintsText());
+                var oracle = CodingProblemOracleEngine.verifyProblem(spec, d.title(), d.promptMarkdown(), d.outputFormat(), cases);
+                if (!oracle.passed()) {
+                    oracleDiag = " Independent oracle errors: " + truncate(String.join("; ", oracle.errors()), 260);
+                }
+            }
+            repairService.generate(
+                    problemId,
+                    new AiCourseStudioDtos.CreateCodingRepairProposalRequest(
+                            "ENTIRE_ASSESSMENT",
+                            "Automated post-validation repair: " + truncate(failureSummary, 240)
+                                    + oracleDiag
+                                    + ". Trace referenceSolutionCode against all public/hidden inputs and fix any incorrect expected outputs or reference solution logic."),
+                    adminUserId,
+                    null);
+        } catch (RuntimeException ex) {
+            log.warn("Bounded auto-repair proposal generation skipped for problemId={}: {}", problemId, ex.getMessage());
+        }
     }
 
     private void handleInflightProgressOrStaleTimeout(
@@ -353,6 +416,10 @@ public class AdminCodingValidationService {
     private static String truncate(String raw, int max) {
         if (raw == null) return null;
         return raw.length() <= max ? raw : raw.substring(0, max);
+    }
+
+    private boolean isSubmissionCurrent(UUID problemId, UUID submissionId) {
+        return repairRepository == null || repairRepository.isSubmissionCurrentForProblem(problemId, submissionId);
     }
 
     private void bindRevision(UUID problemId, UUID submissionId) {

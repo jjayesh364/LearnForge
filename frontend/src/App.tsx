@@ -5,10 +5,13 @@ import { ProtectedRoute, getHomePathForRole } from './components/ProtectedRoute'
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ActivateAccountPage } from './pages/ActivateAccountPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { UserManagementPage } from './pages/UserManagementPage';
+import { AdminBulkImportPage } from './pages/AdminBulkImportPage';
+import { AdminEmailDeliveryPage } from './pages/AdminEmailDeliveryPage';
 import { CreateUserPage } from './pages/CreateUserPage';
 import { UserDetailsPage } from './pages/UserDetailsPage';
 import { AccountLockManagementPage } from './pages/AccountLockManagementPage';
@@ -58,6 +61,7 @@ export function AppRoutes() {
 
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/activate" element={<ActivateAccountPage />} />
       </Route>
 
@@ -81,8 +85,10 @@ export function AppRoutes() {
       >
         <Route path="/admin" element={<AdminDashboardPage />} />
         <Route path="/admin/users" element={<UserManagementPage />} />
+        <Route path="/admin/users/bulk-import" element={<AdminBulkImportPage />} />
         <Route path="/admin/users/new" element={<CreateUserPage />} />
         <Route path="/admin/users/:id" element={<UserDetailsPage />} />
+        <Route path="/admin/emails" element={<AdminEmailDeliveryPage />} />
         <Route path="/admin/locks" element={<AccountLockManagementPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
         <Route path="/admin/courses" element={<AdminCourseStudioPage />} />

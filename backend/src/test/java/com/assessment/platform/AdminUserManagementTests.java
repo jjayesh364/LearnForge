@@ -59,7 +59,7 @@ class AdminUserManagementTests {
         testSupport.createActiveUser("Super Admin", "admin@u.edu", "AdminPassSecret#2026", UserRole.ADMIN, false);
         Cookie adminSession = loginAs("admin@u.edu", "AdminPassSecret#2026");
 
-        // Create user
+        // Create student with complete academic profile
         MvcResult createResult = mockMvc.perform(post("/api/v1/admin/users")
                         .with(csrf())
                         .cookie(adminSession)
@@ -67,7 +67,13 @@ class AdminUserManagementTests {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "name", "Student One",
                                 "email", "  Student.One@U.EDU ",
-                                "role", "STUDENT"))))
+                                "role", "STUDENT",
+                                "registrationNumber", "REG2026001",
+                                "department", "Computer Science",
+                                "programme", "B.Tech CSE",
+                                "semester", "Semester 3",
+                                "sectionGroup", "Section A",
+                                "academicYear", "2026-2027"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.user.email").value("student.one@u.edu"))
                 .andExpect(jsonPath("$.user.status").value("INVITED"))
@@ -92,9 +98,53 @@ class AdminUserManagementTests {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "name", "Duplicate",
                                 "email", "student.one@u.edu",
-                                "role", "FACULTY"))))
+                                "role", "FACULTY",
+                                "facultyIdentifier", "FAC2026001",
+                                "department", "Computer Science"))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("DUPLICATE_RESOURCE"));
+
+        // Missing required student fields rejected with 400
+        mockMvc.perform(post("/api/v1/admin/users")
+                        .with(csrf())
+                        .cookie(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Incomplete Student",
+                                "email", "incomplete@u.edu",
+                                "role", "STUDENT"))))
+                .andExpect(status().isBadRequest());
+
+        // Invalid semester rejected with 400
+        mockMvc.perform(post("/api/v1/admin/users")
+                        .with(csrf())
+                        .cookie(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Bad Sem Student",
+                                "email", "badsem@u.edu",
+                                "role", "STUDENT",
+                                "registrationNumber", "REG-BAD-SEM",
+                                "department", "CSE",
+                                "programme", "B.Tech",
+                                "semester", "Semester 99"))))
+                .andExpect(status().isBadRequest());
+
+        // Create faculty with complete profile
+        mockMvc.perform(post("/api/v1/admin/users")
+                        .with(csrf())
+                        .cookie(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Dr. Grace Hopper",
+                                "email", "grace.hopper@u.edu",
+                                "role", "FACULTY",
+                                "facultyIdentifier", "FAC2026009",
+                                "department", "Computer Science",
+                                "designation", "Professor"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.role").value("FACULTY"))
+                .andExpect(jsonPath("$.user.status").value("INVITED"));
 
         // Invalid role rejected with 400
         mockMvc.perform(post("/api/v1/admin/users")

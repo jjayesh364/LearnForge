@@ -165,6 +165,7 @@ public class AdminAssessmentJdbcRepository {
                     passing_score_percent = ?, time_limit_ms = ?, memory_limit_mb = ?,
                     validation_status = CASE WHEN validation_status = 'NOT_REQUIRED' THEN 'NOT_REQUIRED' ELSE 'UNVALIDATED' END,
                     validation_stage = NULL,
+                    content_revision = content_revision + 1,
                     updated_at = NOW()
                 WHERE id = ?
                 """,
@@ -224,6 +225,7 @@ public class AdminAssessmentJdbcRepository {
                 UPDATE public.coding_problems
                 SET validation_status = CASE WHEN validation_status = 'NOT_REQUIRED' THEN 'NOT_REQUIRED' ELSE 'UNVALIDATED' END,
                     validation_stage = NULL,
+                    content_revision = content_revision + 1,
                     updated_at = NOW()
                 WHERE id = ?
                 """, problemId);
@@ -246,6 +248,7 @@ public class AdminAssessmentJdbcRepository {
                 UPDATE public.coding_problems
                 SET validation_status = CASE WHEN validation_status = 'NOT_REQUIRED' THEN 'NOT_REQUIRED' ELSE 'UNVALIDATED' END,
                     validation_stage = NULL,
+                    content_revision = content_revision + 1,
                     updated_at = NOW()
                 WHERE id = (SELECT problem_id FROM public.coding_test_cases WHERE id = ?)
                 """, testCaseId);
@@ -257,6 +260,7 @@ public class AdminAssessmentJdbcRepository {
                 UPDATE public.coding_problems
                 SET validation_status = CASE WHEN validation_status = 'NOT_REQUIRED' THEN 'NOT_REQUIRED' ELSE 'UNVALIDATED' END,
                     validation_stage = NULL,
+                    content_revision = content_revision + 1,
                     updated_at = NOW()
                 WHERE id = (SELECT problem_id FROM public.coding_test_cases WHERE id = ?)
                 """, testCaseId);

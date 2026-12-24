@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -45,9 +45,12 @@ vi.mock('../services/courseStudioService', () => ({
     deleteQuestion: vi.fn(),
     saveFullCodingProblem: vi.fn(),
     validateCodingProblemWithWorker: vi.fn(),
+    getPendingCodingRepairProposal: vi.fn(),
     generateCodingRepairProposal: vi.fn(),
     createManualCodingRepairProposal: vi.fn(),
     acceptCodingRepairProposal: vi.fn(),
+    refreshCodingRepairProposal: vi.fn(),
+    rebaseCodingRepairProposal: vi.fn(),
     rejectCodingRepairProposal: vi.fn(),
     listCodingRepairRevisions: vi.fn(),
     restoreCodingRepairRevision: vi.fn(),
@@ -343,6 +346,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     vi.clearAllMocks();
     mockedAuthService.getCurrentUser.mockResolvedValue(adminUser);
     mockedStudio.getCourse.mockResolvedValue(sampleCourse);
+    mockedStudio.getPendingCodingRepairProposal.mockResolvedValue(null);
   });
 
   it('walks through the 4-step AI generation wizard, validates files, toggles sources, tracks async stages, and supports non-duplicate retry', async () => {
@@ -578,16 +582,26 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     // Publish Course button must be disabled when blockers exist
     expect(screen.getByRole('button', { name: /Publish Course/i })).toBeDisabled();
 
-    // Edit Chapter 1 title without saving, switch to Chapter 2, then return to Chapter 1 -> unsaved edit preserved
+    // Collapsible Review Actions section toggles cleanly
+    await user.click(screen.getByRole('button', { name: /Collapse Review Actions/i }));
+    expect(screen.getByRole('button', { name: /Expand Review Actions/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Expand Review Actions/i }));
+
+    // Edit Chapter 1 title without saving, switch to Chapter 2 via Chapters drawer, then return to Chapter 1 -> unsaved edit preserved
     const titleInputCh1 = screen.getByLabelText('Chapter Title') as HTMLInputElement;
     await user.clear(titleInputCh1);
     await user.type(titleInputCh1, 'Asymptotics & Growth (Edited)');
     expect(screen.getByText('Unsaved Header Edits')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Chapter 2/i }));
+    await user.click(screen.getByRole('button', { name: /Chapters \(2\)/i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Chapter 2/i }));
+    // Unsaved edits warning appears; confirm leaving without auto-saving
+    expect(screen.getByText(/Unsaved Changes in Current Chapter/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Leave Without Saving/i }));
     expect(screen.getByRole('heading', { name: 'Balanced Trees & Heaps' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Chapter 1/i }));
+    await user.click(screen.getByRole('button', { name: /Switch Chapter/i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Chapter 1/i }));
     expect((screen.getByLabelText('Chapter Title') as HTMLInputElement).value).toBe('Asymptotics & Growth (Edited)');
 
     // Hidden test cases & reference solution are redacted until revealed by Admin
@@ -956,4 +970,513 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
       expect(screen.getByText('Worker: VALID')).toBeInTheDocument();
     });
   }, 15000);
+
+  it('supports AI Assessment Repair Studio proposal-first flow, manual proposal, revision history restore, error handling, and chapter-switch isolation', async () => {
+    const user = userEvent.setup();
+    const workspace = makeWorkspace();
+    const cp = workspace.chapters[0].assessments[1].codingProblem!;
+    mockedStudio.getReviewStudioWorkspace.mockResolvedValue(workspace);
+
+    const proposal = {
+      id: 'prop-1',
+      problemId: cp.id,
+      correctionScope: 'REFERENCE_SOLUTION' as const,
+      source: 'AI' as const,
+      status: 'PENDING',
+      baseUpdatedAt: cp.updatedAt,
+      proposedAssessment: {
+        title: cp.title,
+        promptMarkdown: cp.promptMarkdown,
+        inputFormat: cp.inputFormat ?? 'stdin',
+        outputFormat: cp.outputFormat ?? 'stdout',
+        constraintsText: cp.constraintsText ?? 'none',
+        difficulty: cp.difficulty,
+        starterCode: cp.starterCode ?? '',
+        referenceSolutionCode: 'public class Main { public static void main(String[] args) { System.out.println("fixed"); } }',
+        passingScorePercent: cp.passingScorePercent,
+        timeLimitMs: cp.timeLimitMs,
+        memoryLimitMb: cp.memoryLimitMb,
+        publicTestCases: cp.publicTestCases.map((c) => ({ isPublic: true as const, inputData: c.inputData, expectedOutput: c.expectedOutput, weight: c.weight })),
+        hiddenTestCases: cp.hiddenTestCases.map((c) => ({ isPublic: false as const, inputData: c.inputData, expectedOutput: c.expectedOutput, weight: c.weight })),
+      },
+      changedFields: ['referenceSolution'],
+      createdByUserId: adminUser.id,
+      createdAt: '2026-01-01T00:05:00Z',
+      resolvedByUserId: null,
+      resolvedAt: null,
+    };
+
+    const revision1 = {
+      id: 'rev-1',
+      problemId: cp.id,
+      revisionNumber: 1,
+      source: 'AI',
+      changedFields: ['referenceSolution'],
+      validationStatus: 'VALID',
+      approvalStatus: 'PENDING',
+      actorUserId: adminUser.id,
+      createdAt: '2026-01-01T00:10:00Z',
+      assessment: proposal.proposedAssessment,
+    };
+
+    mockedStudio.generateCodingRepairProposal
+      .mockRejectedValueOnce(new Error('AI provider is temporarily unavailable.'))
+      .mockResolvedValueOnce(proposal);
+    mockedStudio.rejectCodingRepairProposal.mockResolvedValueOnce(undefined);
+    mockedStudio.createManualCodingRepairProposal.mockResolvedValueOnce({ ...proposal, id: 'prop-manual', source: 'MANUAL' });
+    mockedStudio.acceptCodingRepairProposal.mockResolvedValueOnce(cp);
+    mockedStudio.listCodingRepairRevisions.mockResolvedValueOnce([revision1]);
+    mockedStudio.restoreCodingRepairRevision.mockResolvedValueOnce(cp);
+
+    renderWizard(`/admin/courses/${COURSE_ID}/versions/${VERSION_ID}/review`);
+    await waitFor(() => {
+      expect(screen.getByText('AI Assessment Repair Studio')).toBeInTheDocument();
+    });
+
+    // Only one Edit Manually button and no repair-scope dropdown or instruction input
+    expect(screen.getAllByRole('button', { name: /Edit Manually/i })).toHaveLength(1);
+    expect(screen.queryByPlaceholderText('Optional correction instruction')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Starter code' })).not.toBeInTheDocument();
+
+    // AI generation failure shows error cleanly
+    await user.click(screen.getByRole('button', { name: /Fix with AI/i }));
+    await waitFor(() => {
+      expect(screen.getByText('AI provider is temporarily unavailable.')).toBeInTheDocument();
+    });
+
+    // Fix with AI automatically analyses the entire assessment and disables duplicate generation while pending
+    await user.click(screen.getByRole('button', { name: /Fix with AI/i }));
+    await waitFor(() => {
+      expect(mockedStudio.generateCodingRepairProposal).toHaveBeenLastCalledWith(cp.id, 'ENTIRE_ASSESSMENT');
+      expect(screen.getByText('Pending Repair Proposal')).toBeInTheDocument();
+      expect(screen.getByText('Admin Reference Solution (Admin-Only)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Fix with AI/i })).toBeDisabled();
+    });
+    expect(mockedStudio.acceptCodingRepairProposal).not.toHaveBeenCalled();
+
+    // Reject proposal clears proposal UI and re-enables Fix with AI
+    await user.click(screen.getByRole('button', { name: /Reject Proposal/i }));
+    await waitFor(() => {
+      expect(mockedStudio.rejectCodingRepairProposal).toHaveBeenCalledWith('prop-1');
+      expect(screen.queryByText('Pending Repair Proposal')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Fix with AI/i })).toBeEnabled();
+    });
+
+    // Manual edit validates time/memory limits, edits weight, supports add+remove test case, creates proposal, and Accept applies it
+    await user.click(screen.getByRole('button', { name: /Edit Manually/i }));
+    const timeInput = screen.getByLabelText(/Time Limit \(ms, 500–2000\)/i);
+    await user.clear(timeInput);
+    await user.type(timeInput, '100');
+    await user.click(screen.getByRole('button', { name: /Create Manual Proposal/i }));
+    expect(screen.getByText('Time limit must be between 500 and 2000 ms.')).toBeInTheDocument();
+
+    await user.clear(timeInput);
+    await user.type(timeInput, '1500');
+    await user.click(screen.getByRole('button', { name: /Add Public/i }));
+    await user.click(screen.getByRole('button', { name: /Remove Public Case #2/i }));
+    await user.click(screen.getByRole('button', { name: /Create Manual Proposal/i }));
+    await waitFor(() => {
+      expect(mockedStudio.createManualCodingRepairProposal).toHaveBeenCalledWith(
+        cp.id,
+        'ENTIRE_ASSESSMENT',
+        expect.objectContaining({ timeLimitMs: 1500 }),
+      );
+      expect(screen.getByRole('button', { name: /Accept Proposal/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /Accept Proposal/i }));
+    await waitFor(() => {
+      expect(mockedStudio.acceptCodingRepairProposal).toHaveBeenCalledWith('prop-manual', cp.updatedAt);
+    });
+
+    // Open revision history, view snapshot, and restore as new revision
+    await user.click(screen.getByRole('button', { name: /Revision History/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Revision 1 · AI/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /Restore as New Revision/i }));
+    expect(screen.getByText(/Restore this revision\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Restore Revision/i }));
+    await waitFor(() => {
+      expect(mockedStudio.restoreCodingRepairRevision).toHaveBeenCalledWith('rev-1', cp.updatedAt);
+    });
+
+    // Switching chapters via the Chapters drawer resets revision history state cleanly (no cross-chapter leak)
+    await user.click(screen.getByRole('button', { name: /Chapters \(2\)/i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Chapter 2/i }));
+    expect(screen.queryByText(/Revision 1 · AI/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Chapters \(2\)/i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Chapter 1/i }));
+    expect(screen.queryByText(/Revision 1 · AI/i)).not.toBeInTheDocument();
+  });
+
+  it('recovers a pending repair proposal on page reload, renders side-by-side diffs safely without executing HTML, and keeps hidden cases Admin-only', async () => {
+    const user = userEvent.setup();
+    const workspace = makeWorkspace();
+    const cp = workspace.chapters[0].assessments[1].codingProblem!;
+    mockedStudio.getReviewStudioWorkspace.mockResolvedValue(workspace);
+    mockedStudio.getPendingCodingRepairProposal.mockResolvedValueOnce({
+      id: 'prop-persisted',
+      problemId: cp.id,
+      correctionScope: 'ENTIRE_ASSESSMENT',
+      source: 'AI',
+      status: 'PENDING',
+      baseUpdatedAt: cp.updatedAt,
+      proposedAssessment: {
+        title: 'Updated Title <script>alert(1)</script>',
+        promptMarkdown: 'Updated prompt body',
+        inputFormat: cp.inputFormat ?? 'stdin',
+        outputFormat: cp.outputFormat ?? 'stdout',
+        constraintsText: cp.constraintsText ?? 'none',
+        difficulty: 'HARD',
+        starterCode: 'public class Main { public static void main(String[] args) { /* new starter */ } }',
+        referenceSolutionCode: 'public class Main { public static void main(String[] args) { System.out.println("hidden-secret"); } }',
+        passingScorePercent: 85,
+        timeLimitMs: 1500,
+        memoryLimitMb: 512,
+        publicTestCases: [{ isPublic: true, inputData: '10', expectedOutput: '20', weight: 10 }],
+        hiddenTestCases: [{ isPublic: false, inputData: 'SECRET_IN', expectedOutput: 'SECRET_OUT', weight: 90 }],
+      },
+      changedFields: ['title', 'difficulty', 'passingScorePercent', 'starterCode', 'referenceSolution', 'publicTestCases', 'hiddenTestCases'],
+      createdByUserId: adminUser.id,
+      createdAt: '2026-01-01T00:05:00Z',
+      resolvedByUserId: null,
+      resolvedAt: null,
+    });
+    mockedStudio.acceptCodingRepairProposal.mockResolvedValueOnce(cp);
+
+    renderWizard(`/admin/courses/${COURSE_ID}/versions/${VERSION_ID}/review`);
+
+    await waitFor(() => {
+      expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledWith('cp-1');
+      expect(screen.getByText('Pending Repair Proposal')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Fix with AI/i })).toBeDisabled();
+    });
+
+    // Changed scalar, code, public, and Admin-only hidden fields are shown safely (no script tag executed)
+    expect(screen.getByText('Updated Title <script>alert(1)</script>')).toBeInTheDocument();
+    expect(document.querySelectorAll('script')).toHaveLength(0);
+    expect(screen.getByText('Hidden Test Cases (Admin-Only)')).toBeInTheDocument();
+    expect(screen.getByText(/SECRET_IN/)).toBeInTheDocument();
+
+    // Toggling Student Preview hides Admin-only hidden tests & reference solution from the diff
+    await user.click(screen.getByRole('button', { name: /Preview Problem/i }));
+    expect(screen.queryByText('Hidden Test Cases (Admin-Only)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Admin Reference Solution (Admin-Only)')).not.toBeInTheDocument();
+
+    // Restored proposal can still be accepted
+    await user.click(screen.getByRole('button', { name: /Accept Proposal/i }));
+    await waitFor(() => {
+      expect(mockedStudio.acceptCodingRepairProposal).toHaveBeenCalledWith('prop-persisted', cp.updatedAt);
+    });
+  });
+
+  it('supports Previous and Next chapter navigation across 5 chapters, boundary disabled states, unsaved warnings, and drawer synchronization', async () => {
+    const user = userEvent.setup();
+    const base = makeWorkspace();
+    const chapters5 = [1, 2, 3, 4, 5].map((order) => ({
+      ...base.chapters[1],
+      id: `ch-${order}`,
+      lineageId: `lin-${order}`,
+      chapterOrder: order,
+      title: `Chapter Title ${order}`,
+      reviewStatus: order === 5 ? ('APPROVED' as const) : ('PENDING_REVIEW' as const),
+      reviewNotes: `Notes for ${order}`,
+    }));
+    mockedStudio.getReviewStudioWorkspace.mockResolvedValue({
+      ...base,
+      summary: { ...base.summary, chaptersTotal: 5 },
+      chapters: chapters5,
+    });
+
+    renderWizard(`/admin/courses/${COURSE_ID}/versions/${VERSION_ID}/review`);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Chapter Title 1' })).toBeInTheDocument();
+    });
+
+    // Chapter 1: Previous disabled, Next shows Chapter 2, both visible in chapter sequence nav
+    const seqNav = screen.getByRole('navigation', { name: /Chapter sequence navigation/i });
+    expect(seqNav).toBeVisible();
+    const prevBtn = within(seqNav).getByRole('button', { name: /Previous Chapter/i });
+    const nextTo2Btn = within(seqNav).getByRole('button', { name: /Next: Chapter 2 — Chapter Title 2/i });
+    expect(prevBtn).toBeVisible();
+    expect(nextTo2Btn).toBeVisible();
+    expect(prevBtn).toBeDisabled();
+    expect(nextTo2Btn).toBeEnabled();
+
+    // Chapter 1 -> Chapter 2
+    await user.click(nextTo2Btn);
+    expect(screen.getByRole('heading', { name: 'Chapter Title 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Previous: Chapter 1 — Chapter Title 1/i })).toBeEnabled();
+
+    // Chapter 2 -> Chapter 1
+    await user.click(screen.getByRole('button', { name: /Previous: Chapter 1 — Chapter Title 1/i }));
+    expect(screen.getByRole('heading', { name: 'Chapter Title 1' })).toBeInTheDocument();
+
+    // Jump via Chapters drawer to Chapter 4 -> verify synchronization and navigate Chapter 4 -> Chapter 5
+    await user.click(screen.getByRole('button', { name: /Chapters \(5\)/i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Chapter 4/i }));
+    expect(screen.getByRole('heading', { name: 'Chapter Title 4' })).toBeInTheDocument();
+
+    const nextTo5Btn = screen.getByRole('button', { name: /Next: Chapter 5 — Chapter Title 5/i });
+    await user.click(nextTo5Btn);
+    expect(screen.getByRole('heading', { name: 'Chapter Title 5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Next Chapter/i })).toBeDisabled();
+
+    // Unsaved reviewer notes warn before navigating away without auto-saving
+    const notesInput = screen.getByLabelText('Admin Review Notes');
+    await user.type(notesInput, ' extra unsaved note');
+    await user.click(screen.getByRole('button', { name: /Previous: Chapter 4 — Chapter Title 4/i }));
+    expect(screen.getByText(/Unsaved Changes in Current Chapter/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Stay on Chapter/i }));
+    expect(screen.getByRole('heading', { name: 'Chapter Title 5' })).toBeInTheDocument();
+    expect(mockedStudio.saveChapterReview).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /Previous: Chapter 4 — Chapter Title 4/i }));
+    await user.click(screen.getByRole('button', { name: /Leave Without Saving/i }));
+    expect(screen.getByRole('heading', { name: 'Chapter Title 4' })).toBeInTheDocument();
+    expect(mockedStudio.saveChapterReview).not.toHaveBeenCalled();
+  });
+
+  it('supports stale proposal refresh, conflict review, and safe rebase before acceptance', async () => {
+    const user = userEvent.setup();
+    const base = makeWorkspace();
+    const cp = base.chapters[0].assessments[1].codingProblem!;
+    const conflictedProposal = {
+      id: 'prop-stale',
+      problemId: cp.id,
+      correctionScope: 'HIDDEN_TEST_CASES' as const,
+      source: 'MANUAL' as const,
+      status: 'CONFLICT_REVIEW_REQUIRED' as const,
+      baseUpdatedAt: '2026-12-22T00:00:00Z',
+      proposedAssessment: {
+        title: cp.title,
+        promptMarkdown: cp.promptMarkdown,
+        inputFormat: cp.inputFormat ?? 'stdin',
+        outputFormat: cp.outputFormat ?? 'stdout',
+        constraintsText: cp.constraintsText ?? 'none',
+        difficulty: cp.difficulty,
+        starterCode: cp.starterCode ?? 'public class Main {}',
+        referenceSolutionCode: cp.referenceSolutionCode ?? 'public class Main {}',
+        passingScorePercent: cp.passingScorePercent,
+        timeLimitMs: cp.timeLimitMs,
+        memoryLimitMb: cp.memoryLimitMb,
+        publicTestCases: cp.publicTestCases.map((c) => ({
+          isPublic: true as const,
+          inputData: c.inputData,
+          expectedOutput: c.expectedOutput,
+          weight: c.weight,
+        })),
+        hiddenTestCases: cp.hiddenTestCases.map((c) => ({
+          isPublic: false as const,
+          inputData: c.inputData,
+          expectedOutput: 'Characters: 43\nWords: 5',
+          weight: c.weight,
+        })),
+      },
+      changedFields: ['hiddenTestCases'],
+      createdByUserId: 'admin-1',
+      createdAt: '2026-12-22T00:00:00Z',
+      resolvedByUserId: null,
+      resolvedAt: null,
+      conflictReport: {
+        baseRevisionNumber: 1,
+        currentRevisionNumber: 2,
+        baseUpdatedAt: '2026-12-22T00:00:00Z',
+        currentUpdatedAt: cp.updatedAt,
+        contentChanged: true,
+        changedInCurrent: ['title'],
+        autoMergedFields: ['hiddenTestCases'],
+        sameValueFields: [],
+        conflictedFields: [
+          {
+            field: 'problemStatement',
+            label: 'Problem Statement',
+            originalValue: 'Orig',
+            currentValue: 'Current Prompt',
+            proposedValue: 'Proposed Prompt',
+          },
+        ],
+        preservedFields: [],
+      },
+    };
+    const rebasedPending = {
+      ...conflictedProposal,
+      id: 'prop-rebased',
+      status: 'PENDING' as const,
+      baseUpdatedAt: cp.updatedAt,
+      conflictReport: null,
+    };
+
+    mockedStudio.getReviewStudioWorkspace.mockResolvedValue(base);
+    mockedStudio.getPendingCodingRepairProposal.mockResolvedValue(conflictedProposal);
+    mockedStudio.refreshCodingRepairProposal.mockResolvedValueOnce(conflictedProposal);
+    mockedStudio.rebaseCodingRepairProposal.mockResolvedValueOnce(rebasedPending);
+    mockedStudio.acceptCodingRepairProposal.mockResolvedValueOnce(cp);
+
+    renderWizard(`/admin/courses/${COURSE_ID}/versions/${VERSION_ID}/review`);
+
+    await waitFor(() => {
+      expect(screen.getByText('CONFLICT_REVIEW_REQUIRED')).toBeInTheDocument();
+      expect(screen.getByText(/Review Conflicts/i)).toBeInTheDocument();
+    });
+
+    // Accept Proposal is hidden while stale; Rebase Proposal is disabled until conflict resolved
+    expect(screen.queryByRole('button', { name: /Accept Proposal/i })).not.toBeInTheDocument();
+    const rebaseBtn = screen.getByRole('button', { name: /Rebase Proposal/i });
+    expect(rebaseBtn).toBeDisabled();
+
+    // Refresh Proposal calls refresh endpoint
+    await user.click(screen.getByRole('button', { name: /Refresh Proposal/i }));
+    expect(mockedStudio.refreshCodingRepairProposal).toHaveBeenCalledWith('prop-stale');
+
+    // Resolve conflict -> Rebase becomes enabled -> creates fresh PENDING proposal -> Accept becomes available
+    await user.click(screen.getByRole('radio', { name: /Use Proposed/i }));
+    expect(rebaseBtn).toBeEnabled();
+    await user.click(rebaseBtn);
+
+    await waitFor(() => {
+      expect(mockedStudio.rebaseCodingRepairProposal).toHaveBeenCalledWith('prop-stale', cp.updatedAt, {
+        problemStatement: 'PROPOSED',
+      });
+      expect(screen.getByRole('button', { name: /Accept Proposal/i })).toBeInTheDocument();
+    });
+  });
+
+  it('automatically refreshes pending repair proposals on QUEUED to INVALID transition and stale updates without duplicate fetches', async () => {
+    const user = userEvent.setup();
+    const initialWs = makeWorkspace();
+    const initialCp = initialWs.chapters[0].assessments[1].codingProblem!;
+    const invalidWs = {
+      ...initialWs,
+      chapters: [
+        {
+          ...initialWs.chapters[0],
+          assessments: [
+            initialWs.chapters[0].assessments[0],
+            {
+              ...initialWs.chapters[0].assessments[1],
+              codingProblem: {
+                ...initialCp,
+                validationStatus: 'INVALID' as const,
+                lastValidatedAt: '2026-12-24T10:00:05Z',
+                updatedAt: '2026-12-24T10:00:05Z',
+              },
+            },
+          ],
+        },
+        ...initialWs.chapters.slice(1),
+      ],
+    };
+    const secondInvalidWs = {
+      ...invalidWs,
+      chapters: [
+        {
+          ...invalidWs.chapters[0],
+          assessments: [
+            invalidWs.chapters[0].assessments[0],
+            {
+              ...invalidWs.chapters[0].assessments[1],
+              codingProblem: {
+                ...initialCp,
+                validationStatus: 'INVALID' as const,
+                lastValidatedAt: '2026-12-24T10:00:15Z',
+                updatedAt: '2026-12-24T10:00:15Z',
+              },
+            },
+          ],
+        },
+        ...invalidWs.chapters.slice(1),
+      ],
+    };
+
+    const oracleProposal = {
+      id: 'prop-oracle',
+      problemId: initialCp.id,
+      correctionScope: 'PUBLIC_TEST_CASES' as const,
+      source: 'MANUAL' as const,
+      status: 'PENDING' as const,
+      baseUpdatedAt: '2026-12-24T10:00:05Z',
+      proposedAssessment: {
+        title: initialCp.title,
+        promptMarkdown: initialCp.promptMarkdown,
+        inputFormat: initialCp.inputFormat ?? 'stdin',
+        outputFormat: initialCp.outputFormat ?? 'stdout',
+        constraintsText: initialCp.constraintsText ?? 'none',
+        difficulty: initialCp.difficulty,
+        starterCode: initialCp.starterCode ?? 'public class Main {}',
+        referenceSolutionCode: initialCp.referenceSolutionCode ?? 'public class Main {}',
+        passingScorePercent: initialCp.passingScorePercent,
+        timeLimitMs: initialCp.timeLimitMs,
+        memoryLimitMb: initialCp.memoryLimitMb,
+        publicTestCases: [{ isPublic: true as const, inputData: '3 1\n0 1\n0 2', expectedOutput: 'Vertex 0: 1\nBFS Distance: -1', weight: 50 }],
+        hiddenTestCases: [{ isPublic: false as const, inputData: '3 0\n0 2', expectedOutput: 'Vertex 0: 0\nBFS Distance: -1', weight: 50 }],
+      },
+      changedFields: ['publicTestCases'],
+      createdByUserId: 'admin-1',
+      createdAt: '2026-12-24T10:00:05Z',
+      resolvedByUserId: null,
+      resolvedAt: null,
+    };
+    const rebasedAvailableProposal = {
+      ...oracleProposal,
+      status: 'REBASE_AVAILABLE' as const,
+    };
+
+    mockedStudio.getReviewStudioWorkspace
+      .mockResolvedValueOnce(initialWs)
+      .mockResolvedValueOnce(invalidWs)
+      .mockResolvedValueOnce(secondInvalidWs)
+      .mockResolvedValueOnce(secondInvalidWs);
+    mockedStudio.getPendingCodingRepairProposal
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(oracleProposal)
+      .mockResolvedValueOnce(rebasedAvailableProposal);
+    mockedStudio.validateCodingProblemWithWorker.mockResolvedValue({
+      problemId: initialCp.id,
+      validationStatus: 'INVALID',
+      validationStage: 'REFERENCE_SOLUTION',
+      lastValidationSummary: 'Failed 3/4',
+      lastValidatedAt: '2026-12-24T10:00:15Z',
+      latestSubmissionStatus: 'FAILED',
+      compilerOutput: null,
+      passedCount: 3,
+      totalCount: 4,
+      caseResults: [],
+      executionJobStatus: 'COMPLETED',
+      workerUnavailable: false,
+    });
+
+    renderWizard(`/admin/courses/${COURSE_ID}/versions/${VERSION_ID}/review`);
+
+    // Initial load: 1 call, no proposal yet
+    await waitFor(() => {
+      expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Pending Repair Proposal')).not.toBeInTheDocument();
+    });
+
+    // Validation transitions to INVALID -> proposal automatically appears without page reload
+    await user.click(screen.getByRole('button', { name: /Validate with Java 21 Worker/i }));
+    await waitFor(() => {
+      expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Pending Repair Proposal')).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/BFS Distance: -1/).length).toBeGreaterThan(0);
+
+    // Second validation trigger updates timestamp -> proposal transitions to REBASE_AVAILABLE
+    await user.click(screen.getByRole('button', { name: /Retry Validation/i }));
+    await waitFor(() => {
+      expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(3);
+      expect(screen.getByText('REBASE_AVAILABLE')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Rebase Proposal/i })).toBeInTheDocument();
+    });
+
+    // Identical state on subsequent validation/refresh does NOT trigger duplicate proposal fetch
+    await user.click(screen.getByRole('button', { name: /Retry Validation/i }));
+    await waitFor(() => {
+      expect(mockedStudio.getReviewStudioWorkspace).toHaveBeenCalledTimes(4);
+    });
+    expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(3);
+  });
 });

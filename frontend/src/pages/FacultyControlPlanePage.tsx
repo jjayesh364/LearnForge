@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, BookOpen, CalendarClock, Plus, ShieldCheck } from 'lucide-react';
 import { ApiClientError } from '../api/client';
@@ -18,11 +19,21 @@ import { facultyControlPlaneService } from '../services/facultyControlPlaneServi
 import type { CourseVersionResponse, EnrollmentResponse } from '../types/api';
 
 export function FacultyControlPlanePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{ variant: 'error' | 'success'; message: string } | null>(null);
 
+  const allowedTabs = useMemo(
+    () => new Set(['offerings', 'mappings', 'progress', 'drafts', 'ai-review']),
+    [],
+  );
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(
+    initialTab && allowedTabs.has(initialTab) ? initialTab : 'offerings',
+  );
+
   const [selectedCourseId, setSelectedCourseId] = useState('');
-  const [selectedOfferingId, setSelectedOfferingId] = useState('');
+  const [selectedOfferingId, setSelectedOfferingId] = useState(searchParams.get('offeringId') ?? '');
   const [previewVersionId, setPreviewVersionId] = useState('');
 
   // Create Faculty offering form
@@ -915,7 +926,17 @@ export function FacultyControlPlanePage() {
         description="Browse published master courses, launch and upgrade section offerings, manage cohorts and audited chapter deadlines, and edit permitted DRAFT curricula."
       />
       {feedback ? <AlertBanner variant={feedback.variant} message={feedback.message} /> : null}
-      <Tabs items={tabs} ariaLabel="Faculty control plane workspaces" defaultValue="offerings" />
+      <Tabs
+        items={tabs}
+        ariaLabel="Faculty control plane workspaces"
+        value={activeTab}
+        onValueChange={(nextTab) => {
+          setActiveTab(nextTab);
+          const next = new URLSearchParams(searchParams);
+          next.set('tab', nextTab);
+          setSearchParams(next, { replace: true });
+        }}
+      />
 
       <ConfirmDialog
         open={confirmUpgradeOpen}

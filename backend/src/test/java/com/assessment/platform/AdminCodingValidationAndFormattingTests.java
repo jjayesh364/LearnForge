@@ -129,6 +129,7 @@ class AdminCodingValidationAndFormattingTests {
                 "QUEUED", "REFERENCE_SOLUTION", UUID.randomUUID(), submission, "Running", null, 1, 1)));
         when(repo.findValidationSubmissionStatus(submission)).thenReturn(Optional.of(new SubmissionStatusSnapshot(submission, "RUNNING", null, 0, 0)));
         when(repo.findValidationExecutionJob(submission)).thenReturn(Optional.of(new ValidationJobSnapshot(UUID.randomUUID(), submission, "LEASED", "w", 1, 2, now, now, now.plusSeconds(30), now, now, null)));
+        when(repairs.isSubmissionCurrentForProblem(problem, submission)).thenReturn(true);
         service.syncAndGetValidationStatus(problem, admin);
         verify(repairs).updateBoundRevision(submission, "RUNNING");
 

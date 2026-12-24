@@ -50,4 +50,18 @@ export const authService = {
       body: payload,
     });
   },
+
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+    });
+  },
+
+  async resendActivation(email: string): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/api/v1/auth/resend-activation', {
+      method: 'POST',
+      body: { email },
+    });
+  },
 };

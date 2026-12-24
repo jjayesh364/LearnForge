@@ -126,7 +126,11 @@ public class SecurityConfig {
                         "ACCESS_DENIED", "You do not have permission to access this resource.", request.getRequestURI())))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/api/v1/health", "/actuator/health", "/api/v1/auth/csrf").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/activate").permitAll()
+                .requestMatchers(HttpMethod.POST,
+                        "/api/v1/auth/login",
+                        "/api/v1/auth/activate",
+                        "/api/v1/auth/forgot-password",
+                        "/api/v1/auth/resend-activation").permitAll()
                 .requestMatchers("/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/change-password").authenticated()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/faculty/**").hasRole("FACULTY")

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
   Menu,
   ShieldCheck,
   Users,
@@ -49,6 +51,16 @@ function getBreadcrumbs(pathname: string): BreadcrumbItem[] {
       { label: 'Users', to: '/admin/users' },
       { label: 'Provision Account' },
     ];
+  }
+  if (pathname === '/admin/users/bulk-import') {
+    return [
+      { label: 'Administration', to: '/admin' },
+      { label: 'Users', to: '/admin/users' },
+      { label: 'Bulk Import' },
+    ];
+  }
+  if (pathname === '/admin/emails') {
+    return [{ label: 'Administration', to: '/admin' }, { label: 'Email Delivery' }];
   }
   if (pathname.startsWith('/admin/users/')) {
     return [
@@ -120,6 +132,8 @@ function getRoleNavItems(role?: UserRole): NavEntry[] {
     return [
       { to: '/admin', label: 'Dashboard', end: true, icon: <LayoutDashboard className="h-4 w-4" /> },
       { to: '/admin/users', label: 'Users', icon: <Users className="h-4 w-4" /> },
+      { to: '/admin/users/bulk-import', label: 'Bulk Import', icon: <FileSpreadsheet className="h-4 w-4" /> },
+      { to: '/admin/emails', label: 'Email Delivery', icon: <Mail className="h-4 w-4" /> },
       { to: '/admin/locks', label: 'Account Locks', icon: <Lock className="h-4 w-4" /> },
       { to: '/admin/audit-logs', label: 'Audit Logs', icon: <FileText className="h-4 w-4" /> },
       { to: '/admin/courses', label: 'Course Studio', icon: <BookOpen className="h-4 w-4" /> },
@@ -243,6 +257,8 @@ export function AppLayout() {
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const breadcrumbs = useMemo(() => getBreadcrumbs(location.pathname), [location.pathname]);
+  const isFullWidthStudio =
+    location.pathname.startsWith('/admin/courses/') && location.pathname.endsWith('/review');
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -466,7 +482,10 @@ export function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-8"
+          className={cn(
+            'relative z-10 mx-auto w-full flex-1 px-4 py-6 sm:px-6',
+            isFullWidthStudio ? 'max-w-none' : 'max-w-[1440px] sm:px-8',
+          )}
         >
           <Outlet />
         </main>

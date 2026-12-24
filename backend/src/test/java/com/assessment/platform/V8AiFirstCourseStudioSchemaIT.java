@@ -66,6 +66,7 @@ class V8AiFirstCourseStudioSchemaIT {
         Flyway.configure()
                 .dataSource(PG_CLEAN.getJdbcUrl(), "assessment_migrator", MIGRATOR_PASS)
                 .locations("classpath:db/migration/common", "classpath:db/migration/postgresql")
+                .target("8")
                 .baselineOnMigrate(false)
                 .load()
                 .migrate();
@@ -182,6 +183,7 @@ class V8AiFirstCourseStudioSchemaIT {
         var upgradeRes = Flyway.configure()
                 .dataSource(PG_UPGRADE.getJdbcUrl(), "assessment_migrator", MIGRATOR_PASS)
                 .locations("classpath:db/migration/common", "classpath:db/migration/postgresql")
+                .target("8")
                 .baselineOnMigrate(false)
                 .load()
                 .migrate();

@@ -445,22 +445,22 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
 
     renderStudentRoute('/student');
 
-    expect(await screen.findByText('Unable to load student dashboard')).toBeInTheDocument();
+    expect(await screen.findByText('Unable to load your dashboard')).toBeInTheDocument();
     expect(screen.getByText('Database temporarily busy')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('Data Structures & Algorithms')).toBeInTheDocument();
     expect(screen.getByText('Introductory Programming')).toBeInTheDocument();
-    expect(screen.getByText(/0\/2 completed \(1 unlocked\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Ch\. 1 · Balanced Trees & Asymptotics/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 2 chapters completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chapter 1 · Balanced Trees & Asymptotics/i)).toBeInTheDocument();
     expect(screen.getByText('Recent Quiz Results')).toBeInTheDocument();
-    expect(screen.getByText('85% · PASS')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Open Course Workspace/i })).toHaveAttribute(
+    expect(screen.getByText('85% · Passed')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Continue Learning/i })[1]).toHaveAttribute(
       'href',
       '/student/offerings/off-cs301',
     );
-    expect(screen.getByRole('link', { name: /View Historical Results/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /View Past Results/i })).toHaveAttribute(
       'href',
       '/student/offerings/off-cs101-old',
     );
@@ -483,19 +483,21 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     // Breadcrumbs in AppLayout
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Course Workspace');
 
-    // Dual-Gate independent indicators
-    expect(screen.getByText('Gate 1 Quiz: 1/1 Passed')).toBeInTheDocument();
-    expect(screen.getByText('Gate 2 Coding: 0/1 Passed')).toBeInTheDocument();
+    // Chapter completion indicators
+    expect(screen.getByText('Quiz: 1/1 Passed')).toBeInTheDocument();
+    expect(screen.getByText('Coding: 0/1 Passed')).toBeInTheDocument();
 
     // Safe Markdown renders structured elements without raw HTML script injection
     expect(await screen.findByText('Tree Rotations')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'AVL Fundamentals' })).toBeInTheDocument();
     expect(document.querySelector('script')).toBeNull();
 
-    // Safe HTTPS material link rendered; javascript: link blocked
+    // Safe HTTPS material link rendered; javascript: link blocked with friendly message
     const safeLink = screen.getByRole('link', { name: /Open Reference Resource/i });
     expect(safeLink).toHaveAttribute('href', 'https://university.edu/avl-guide');
-    expect(screen.getByText('Blocked unsafe material URL scheme.')).toBeInTheDocument();
+    expect(
+      screen.getByText('This link could not be opened because its web address is invalid.'),
+    ).toBeInTheDocument();
 
     // Selecting locked Chapter 2 hides content and calls evaluateChapterUnlock
     const lockedBtn = screen.getByRole('button', { name: /Heaps & Priority Queues/i });
@@ -506,11 +508,13 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     ).toBeInTheDocument();
     expect(mockedStudentService.getChapterDetail).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Recheck Chapter Unlock/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Check Chapter Access/i }));
     await waitFor(() => {
       expect(mockedStudentService.evaluateChapterUnlock).toHaveBeenCalledWith('off-cs301', 'ch-2');
     });
-    expect(await screen.findByText(/MISSING_CODING_PASS/)).toBeInTheDocument();
+    expect(
+      await screen.findByText('Pass the coding assessment in the previous chapter to unlock this chapter.'),
+    ).toBeInTheDocument();
   });
 
   it('handles quiz selection, confirmation modal, idempotent retry, partial credit, Admin adjustment display, and retakes', async () => {
@@ -590,8 +594,8 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     fireEvent.click(quizTab);
 
     expect(await screen.findByText('Which rotation restores Left-Left imbalance?')).toBeInTheDocument();
-    // Attempt history shows Admin adjustment pill
-    expect(screen.getByText('Adjusted from 50%')).toBeInTheDocument();
+    // Previous attempts shows updated score pill
+    expect(screen.getByText('Updated from 50%')).toBeInTheDocument();
     expect(screen.getByText(/Note: Approved rubric appeal/)).toBeInTheDocument();
 
     // Select single choice radio and multiple choice checkbox
@@ -605,10 +609,10 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Submit Quiz' }));
 
     // Network failure retains same attemptKey for retry
-    expect(await screen.findByRole('button', { name: /Retry Same Submission/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Try Again/i })).toBeInTheDocument();
     const firstAttemptKey = mockedStudentService.submitQuizAttempt.mock.calls[0][2].attemptKey;
 
-    fireEvent.click(screen.getByRole('button', { name: /Retry Same Submission/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
 
     await waitFor(() => {
       expect(mockedStudentService.submitQuizAttempt).toHaveBeenCalledTimes(2);
@@ -616,11 +620,18 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     const retryAttemptKey = mockedStudentService.submitQuizAttempt.mock.calls[1][2].attemptKey;
     expect(retryAttemptKey).toBe(firstAttemptKey);
 
-    // Displays Admin adjustment & partial credit breakdown
-    expect(await screen.findByText(/Effective Score: 80%/i)).toBeInTheDocument();
+    // Displays simplified Quiz Completed summary, Admin adjustment & Correct / Partially correct review
+    expect(await screen.findByText('Quiz Completed')).toBeInTheDocument();
+    expect(screen.getByText('4 / 6')).toBeInTheDocument();
+    expect(screen.getByText('80%')).toBeInTheDocument();
+    expect(screen.getByText('Good job! You passed the quiz.')).toBeInTheDocument();
     expect(screen.getByText('Admin Score Adjustment Applied')).toBeInTheDocument();
-    expect(screen.getByText('Full Credit')).toBeInTheDocument();
-    expect(screen.getByText('Partial Credit')).toBeInTheDocument();
+    expect(screen.getByText('Correct')).toBeInTheDocument();
+    expect(screen.getByText('Partially correct')).toBeInTheDocument();
+    expect(screen.queryByText('Full Credit')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Effective: PASSED/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Original auto-graded score/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Submit Quiz Attempt/i })).not.toBeInTheDocument();
 
     // Unlimited retake generates a fresh attemptKey
     fireEvent.click(screen.getByRole('button', { name: /Start New Attempt/i }));
@@ -633,6 +644,163 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     });
     const retakeKey = mockedStudentService.submitQuizAttempt.mock.calls[2][2].attemptKey;
     expect(retakeKey).not.toBe(firstAttemptKey);
+  });
+
+  it('displays 100% score celebration and handles incorrect answers with retake restriction cleanly', async () => {
+    mockedStudentService.getWorkspace.mockResolvedValue(makeWorkspace());
+    mockedStudentService.getChapterDetail.mockResolvedValue(makeChapter1Detail());
+    mockedStudentService.getQuizDetail.mockResolvedValue({
+      ...makeQuizDetail(),
+      canSubmit: false,
+      attemptHistory: [
+        {
+          id: 'att-100',
+          assessmentId: 'quiz-1',
+          offeringId: 'off-cs301',
+          offeringVersionId: 'ov-001',
+          enrollmentId: 'enr-001',
+          attemptKey: 'key-100',
+          status: 'GRADED',
+          rawScore: 6,
+          maxScore: 6,
+          scorePercent: 100,
+          passed: true,
+          effectiveScorePercent: 100,
+          effectivePassed: true,
+          adjustedAt: null,
+          adjustmentReason: null,
+          startedAt: '2026-12-01T10:00:00Z',
+          submittedAt: '2026-12-01T10:01:00Z',
+        },
+        {
+          id: 'att-fail',
+          assessmentId: 'quiz-1',
+          offeringId: 'off-cs301',
+          offeringVersionId: 'ov-001',
+          enrollmentId: 'enr-001',
+          attemptKey: 'key-fail',
+          status: 'GRADED',
+          rawScore: 2,
+          maxScore: 6,
+          scorePercent: 33,
+          passed: false,
+          effectiveScorePercent: 33,
+          effectivePassed: false,
+          adjustedAt: null,
+          adjustmentReason: null,
+          startedAt: '2026-12-01T09:00:00Z',
+          submittedAt: '2026-12-01T09:01:00Z',
+        },
+      ],
+    });
+
+    const perfectResult: StudentQuizAttemptResultResponse = {
+      id: 'att-100',
+      assessmentId: 'quiz-1',
+      chapterId: 'ch-1',
+      courseVersionId: 'cv-001',
+      offeringId: 'off-cs301',
+      offeringVersionId: 'ov-001',
+      enrollmentId: 'enr-001',
+      attemptKey: 'key-100',
+      status: 'GRADED',
+      rawScore: 6,
+      maxScore: 6,
+      scorePercent: 100,
+      passed: true,
+      effectiveScorePercent: 100,
+      effectivePassed: true,
+      startedAt: '2026-12-01T10:00:00Z',
+      submittedAt: '2026-12-01T10:01:00Z',
+      adjustments: [],
+      answers: [
+        {
+          id: 'ans-100-1',
+          attemptId: 'att-100',
+          questionId: 'q-1',
+          selectedOptionIds: ['opt-1a'],
+          questionPoints: 2,
+          earnedPoints: 2,
+          fullyCorrect: true,
+          answeredAt: '2026-12-01T10:01:00Z',
+        },
+        {
+          id: 'ans-100-2',
+          attemptId: 'att-100',
+          questionId: 'q-2',
+          selectedOptionIds: ['opt-2a'],
+          questionPoints: 4,
+          earnedPoints: 4,
+          fullyCorrect: true,
+          answeredAt: '2026-12-01T10:01:00Z',
+        },
+      ],
+      nextChapterUnlock: {
+        offeringId: 'off-cs301',
+        chapterId: 'ch-2',
+        unlocked: true,
+        unlockedAt: '2026-12-01T10:01:00Z',
+        reasonCode: 'DUAL_GATE_PASSED',
+      },
+    };
+
+    const failResult: StudentQuizAttemptResultResponse = {
+      ...perfectResult,
+      id: 'att-fail',
+      rawScore: 2,
+      scorePercent: 33,
+      passed: false,
+      effectiveScorePercent: 33,
+      effectivePassed: false,
+      answers: [
+        {
+          id: 'ans-fail-1',
+          attemptId: 'att-fail',
+          questionId: 'q-1',
+          selectedOptionIds: ['opt-1a'],
+          questionPoints: 2,
+          earnedPoints: 2,
+          fullyCorrect: true,
+          answeredAt: '2026-12-01T09:01:00Z',
+        },
+        {
+          id: 'ans-fail-2',
+          attemptId: 'att-fail',
+          questionId: 'q-2',
+          selectedOptionIds: ['opt-2b'],
+          questionPoints: 4,
+          earnedPoints: 0,
+          fullyCorrect: false,
+          answeredAt: '2026-12-01T09:01:00Z',
+        },
+      ],
+      nextChapterUnlock: null,
+    };
+
+    mockedStudentService.getQuizAttemptDetail
+      .mockResolvedValueOnce(perfectResult)
+      .mockResolvedValueOnce(failResult);
+
+    renderStudentRoute('/student/offerings/off-cs301');
+    fireEvent.click(await screen.findByRole('tab', { name: /Chapter Quiz/i }));
+
+    const inspectButtons = await screen.findAllByRole('button', { name: 'View Results' });
+    fireEvent.click(inspectButtons[0]);
+
+    expect(
+      await screen.findByText('Excellent work! You answered all questions correctly.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('6 / 6')).toBeInTheDocument();
+    expect(screen.getByText('Next chapter unlocked')).toBeInTheDocument();
+    expect(screen.queryByText(/DUAL_GATE_PASSED/)).not.toBeInTheDocument();
+    expect(screen.getByText('Retakes are currently unavailable for this quiz.')).toBeInTheDocument();
+
+    fireEvent.click(inspectButtons[1]);
+    expect(
+      await screen.findByText('Review the answers below and try again when you are ready.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 / 6')).toBeInTheDocument();
+    expect(screen.getByText('Incorrect')).toBeInTheDocument();
   });
 
   it('handles coding submission validation, idempotent retry, live polling to PASSED, public results, and zero hidden test exposure', async () => {
@@ -710,44 +878,59 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
 
     renderStudentRoute('/student/offerings/off-cs301');
 
-    const codingTab = await screen.findByRole('tab', { name: /Java 21 Coding Lab/i });
+    const codingTab = await screen.findByRole('tab', { name: /Coding Assessment/i });
     fireEvent.click(codingTab);
 
     const editor = await screen.findByLabelText(/Source Editor \(Main\.java\)/i);
     expect((editor as HTMLTextAreaElement).value).toContain('System.out.println("starter");');
 
-    // Enforce 65,536-byte limit client-side
+    // Problem statement renders once without duplicate instructions or technical jargon
+    expect(screen.getAllByText('Read integers from stdin and print preorder.')).toHaveLength(1);
+    expect(screen.queryByText('Write Main.java cleanly.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Java 21 Sandbox Lab/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Pass: 70%')).toBeInTheDocument();
+    expect(screen.queryByText('1000 ms')).not.toBeInTheDocument();
+    expect(screen.queryByText('256 MB')).not.toBeInTheDocument();
+    expect(screen.getByText('Sample 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reset Code/i })).toBeInTheDocument();
+
+    // Enforce size limit client-side with friendly message
     const hugeSource = 'a'.repeat(65_537);
     fireEvent.change(editor, { target: { value: hugeSource } });
-    expect(await screen.findByText(/exceeds the 65,536-byte UTF-8 maximum/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Submit Main\.java/i })).toBeDisabled();
+    expect(await screen.findByText(/Your code exceeds the maximum allowed size/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Submit Assessment/i })).toBeDisabled();
 
     // Valid source submission + idempotent retry
     const validCode = queuedSub.sourceCode;
     fireEvent.change(editor, { target: { value: validCode } });
-    fireEvent.click(screen.getByRole('button', { name: /Submit Main\.java/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Submit Assessment/i }));
 
-    expect(await screen.findByRole('button', { name: /Retry Same Submission/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Try Again/i })).toBeInTheDocument();
     const firstIdemKey = mockedStudentService.submitCodingSolution.mock.calls[0][2].idempotencyKey;
     expect(mockedStudentService.submitCodingSolution.mock.calls[0][2].fileName).toBe('Main.java');
 
-    fireEvent.click(screen.getByRole('button', { name: /Retry Same Submission/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
 
     await waitFor(() => {
       expect(mockedStudentService.submitCodingSolution).toHaveBeenCalledTimes(2);
     });
     expect(mockedStudentService.submitCodingSolution.mock.calls[1][2].idempotencyKey).toBe(firstIdemKey);
 
+    expect(await screen.findByText('Your code is being checked...')).toBeInTheDocument();
+    expect(screen.getByText('Your code is being checked. This may take a few moments.')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Cancel Submission/i })).toBeInTheDocument();
 
-    // Advance interval so polling transitions submission to PASSED and displays public results + own source
+    // Advance interval so polling transitions submission to PASSED and displays friendly results
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2200);
     });
-    expect(await screen.findByText('javac Main.java: exit 0')).toBeInTheDocument();
-    expect(screen.getByText(/Public Case #1 · PASSED/i)).toBeInTheDocument();
-    expect(screen.getByText('UNLOCKED_DUAL_GATE', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/Submitted Source \(Main\.java\)/i)).toBeInTheDocument();
+    expect(await screen.findByText('Great work! All tests passed.')).toBeInTheDocument();
+    expect(screen.getByText('javac Main.java: exit 0')).toBeInTheDocument();
+    expect(screen.getByText('Test 1 — Passed')).toBeInTheDocument();
+    expect(screen.getByText('Next chapter unlocked')).toBeInTheDocument();
+    expect(screen.getByText('View Your Submitted Code')).toBeInTheDocument();
+    expect(screen.getByText('Previous Submissions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View Code/i })).toBeInTheDocument();
     // Never renders hidden test weights or counts
     expect(screen.queryByText(/Hidden Case #/i)).not.toBeInTheDocument();
   });
@@ -801,7 +984,7 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
 
     renderStudentRoute('/student/offerings/off-cs301');
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Java 21 Coding Lab/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Coding Assessment/i }));
 
     const cancelBtn = await screen.findByRole('button', { name: /Cancel Submission/i });
     fireEvent.click(cancelBtn);
@@ -809,11 +992,60 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     await waitFor(() => {
       expect(mockedStudentService.cancelCodingSubmission).toHaveBeenCalledWith('sub-202');
     });
-    expect(await screen.findByText(/Execution Result: CANCELLED \(0%\)/i)).toBeInTheDocument();
+    expect(await screen.findByText('Submission Cancelled')).toBeInTheDocument();
 
     // After cancellation completes, submit triggers 409 error cleanly
-    fireEvent.click(screen.getByRole('button', { name: /Submit Main\.java/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Submit Assessment/i }));
     expect(await screen.findByText('Submission blocked by hard deadline cutoff.')).toBeInTheDocument();
+  });
+
+  it('displays friendly feedback for unsuccessful coding submissions', async () => {
+    mockedStudentService.getWorkspace.mockResolvedValue(makeWorkspace());
+    mockedStudentService.getChapterDetail.mockResolvedValue(makeChapter1Detail());
+
+    const failedSub: StudentCodingSubmissionDetailResponse = {
+      id: 'sub-303',
+      assessmentId: 'code-1',
+      problemId: 'prob-1',
+      offeringId: 'off-cs301',
+      offeringVersionId: 'ov-001',
+      enrollmentId: 'enr-001',
+      fileName: 'Main.java',
+      status: 'WRONG_ANSWER',
+      scorePercent: 50,
+      passed: false,
+      compilerOutput: null,
+      submittedAt: '2026-12-01T12:10:00Z',
+      startedAt: '2026-12-01T12:10:01Z',
+      completedAt: '2026-12-01T12:10:02Z',
+      sourceCode: 'public class Main { public static void main(String[] a) {} }',
+      publicTestCaseResults: [
+        {
+          id: 'tcr-1',
+          submissionId: 'sub-303',
+          testCaseId: 'tc-pub-1',
+          caseOrder: 1,
+          outcome: 'WRONG_ANSWER',
+          passed: false,
+          executionTimeMs: 42,
+          actualOutputExcerpt: '1 2 3',
+          errorExcerpt: null,
+        },
+      ],
+      nextChapterUnlock: null,
+    };
+
+    mockedStudentService.listCodingSubmissions.mockResolvedValue(makeCodingSubmissionsResponse([failedSub]));
+
+    renderStudentRoute('/student/offerings/off-cs301');
+    fireEvent.click(await screen.findByRole('tab', { name: /Coding Assessment/i }));
+
+    expect(
+      await screen.findByText("Some tests didn't pass. Review your code and try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Incorrect Output')).toBeInTheDocument();
+    expect(screen.getByText('Test 1 — Incorrect Output')).toBeInTheDocument();
+    expect(screen.getByText('Needs Improvement')).toBeInTheDocument();
   });
 
   it('renders read-only historical review mode cleanly with submissions disabled for dropped enrollments', async () => {
@@ -836,8 +1068,8 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
 
     renderStudentRoute('/student/offerings/off-cs101-old');
 
-    expect(await screen.findByText(/read-only historical review mode/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Attempt History \(1\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/now in read-only mode/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Previous Attempts \(1\)/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Submit Quiz Attempt/i })).toBeDisabled();
     expect(mockedStudentService.getChapterDetail).not.toHaveBeenCalled();
   });

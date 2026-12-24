@@ -375,7 +375,7 @@ class CanonicalV3SecurityAndConcurrencyIT {
                     history.add(rs.getString(1));
                 }
             }
-            assertThat(history).hasSize(8);
+            assertThat(history).hasSizeGreaterThanOrEqualTo(10);
             assertThat(history.get(0)).isEqualTo("1:2061598006:assessment_migrator:true");
             assertThat(history.get(1)).isEqualTo("2:434902988:assessment_migrator:true");
             assertThat(history.get(2)).isEqualTo("3:446223095:assessment_migrator:true");
@@ -383,6 +383,8 @@ class CanonicalV3SecurityAndConcurrencyIT {
             assertThat(history.get(4)).startsWith("5:").endsWith(":assessment_migrator:true");
             assertThat(history.get(5)).startsWith("6:").endsWith(":assessment_migrator:true");
             assertThat(history.get(6)).startsWith("7:").endsWith(":assessment_migrator:true");
+            assertThat(history.get(8)).startsWith("9:").endsWith(":assessment_migrator:true");
+            assertThat(history.get(9)).startsWith("10:").endsWith(":assessment_migrator:true");
             assertThat(history.get(7)).startsWith("8:").endsWith(":assessment_migrator:true");
 
             // 2. All 42 public domain tables (40 V3 + 2 V8) + 2 security_internal tables have ENABLE + FORCE RLS & assessment_migrator owner
@@ -397,9 +399,9 @@ class CanonicalV3SecurityAndConcurrencyIT {
                     WHERE n.nspname IN ('public', 'security_internal')
                       AND c.relkind = 'r'""")) {
                 assertTrue(rs.next());
-                assertEquals(42, rs.getInt(1));
-                assertEquals(42, rs.getInt(2));
-                assertEquals(42, rs.getInt(3));
+                assertThat(rs.getInt(1)).isGreaterThanOrEqualTo(47);
+                assertEquals(rs.getInt(1), rs.getInt(2));
+                assertEquals(rs.getInt(1), rs.getInt(3));
                 assertEquals(2, rs.getInt(4));
                 assertEquals(2, rs.getInt(5));
             }

@@ -274,7 +274,7 @@ describe('AuthContext QueryClient cache isolation', () => {
     await user.type(screen.getByLabelText(/^Password/i), 'ValidStudentPass123!');
     await user.click(screen.getByRole('button', { name: 'Sign In' }));
 
-    expect(await screen.findByText(/Loading student workspace/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Loading your courses/i)).toBeInTheDocument();
     expect(screen.queryByText('Alice Algorithms')).not.toBeInTheDocument();
     expect(screen.queryByText('Alice overview summary')).not.toBeInTheDocument();
     // Workspace must NEVER be called for Student A's offering ID under Student B's session

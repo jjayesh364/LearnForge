@@ -83,4 +83,22 @@ public class AuthController {
                 ipResolver.resolve(httpRequest));
         return ResponseEntity.ok(user);
     }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<AuthDtos.ApiMessageResponse> forgotPassword(
+            @Valid @RequestBody AuthDtos.EmailActionRequest request,
+            HttpServletRequest httpRequest) {
+        authService.requestPasswordReset(request.email(), ipResolver.resolve(httpRequest));
+        return ResponseEntity.ok(new AuthDtos.ApiMessageResponse(
+                "If an active account exists for that email address, password reset instructions have been sent."));
+    }
+
+    @PostMapping("/resend-activation")
+    public ResponseEntity<AuthDtos.ApiMessageResponse> resendActivation(
+            @Valid @RequestBody AuthDtos.EmailActionRequest request,
+            HttpServletRequest httpRequest) {
+        authService.requestActivationResend(request.email(), ipResolver.resolve(httpRequest));
+        return ResponseEntity.ok(new AuthDtos.ApiMessageResponse(
+                "If an account awaiting activation exists for that email address, a new activation email has been sent."));
+    }
 }

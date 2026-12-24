@@ -26,6 +26,7 @@ public class AdminCourseVersionService {
     private final AdminAssessmentJdbcRepository assessmentRepository;
     private final AiCourseStudioJdbcRepository aiStudioRepository;
     private final AuditService auditService;
+    private com.assessment.platform.repository.CodingAssessmentRepairJdbcRepository repairRepository;
 
     public AdminCourseVersionService(
             AdminCourseJdbcRepository courseRepository,
@@ -47,6 +48,11 @@ public class AdminCourseVersionService {
         this.assessmentRepository = assessmentRepository;
         this.aiStudioRepository = aiStudioRepository;
         this.auditService = auditService;
+    }
+
+    @Autowired(required = false)
+    public void setRepairRepository(com.assessment.platform.repository.CodingAssessmentRepairJdbcRepository repairRepository) {
+        this.repairRepository = repairRepository;
     }
 
     @Transactional(readOnly = true)
@@ -165,12 +171,10 @@ public class AdminCourseVersionService {
                                 "All required assessments in Chapter " + rch.chapterOrder() + " must be APPROVED before publishing.");
                     }
                     if ("CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive() && a.codingProblem() != null) {
-                        String vs = a.codingProblem().validationStatus();
-                        if ("UNVALIDATED".equals(vs) || "QUEUED".equals(vs) || "INVALID".equals(vs)) {
-                            throw new InvalidOperationException(
-                                    "Coding assessment in Chapter " + rch.chapterOrder()
-                                            + " has not passed isolated Java 21 execution-worker validation.");
-                        }
+                        boolean stale = repairRepository != null
+                                && "VALID".equals(a.codingProblem().validationStatus())
+                                && !repairRepository.isLatestValidationCurrent(a.codingProblem().id());
+                        new CodingAssessmentQualityService().assertCanApproveOrPublish(a.codingProblem(), stale);
                     }
                 }
             }

@@ -1367,12 +1367,153 @@ export interface SaveFullCodingProblemRequest {
 }
 
 export type CodingRepairScope = 'STARTER_CODE' | 'REFERENCE_SOLUTION' | 'PUBLIC_TEST_CASES' | 'HIDDEN_TEST_CASES' | 'PROBLEM_STATEMENT' | 'ENTIRE_ASSESSMENT';
+export type RepairProposalStatus =
+  | 'PENDING'
+  | 'STALE'
+  | 'REBASE_AVAILABLE'
+  | 'CONFLICT_REVIEW_REQUIRED'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'SUPERSEDED';
+
+export interface RepairFieldConflictDto {
+  field: string;
+  label: string;
+  originalValue: string;
+  currentValue: string;
+  proposedValue: string;
+}
+
+export interface RepairConflictReportDto {
+  baseRevisionNumber: number;
+  currentRevisionNumber: number;
+  baseUpdatedAt: string;
+  currentUpdatedAt: string;
+  contentChanged: boolean;
+  changedInCurrent: string[];
+  autoMergedFields: string[];
+  sameValueFields: string[];
+  conflictedFields: RepairFieldConflictDto[];
+  preservedFields: string[];
+}
+
 export interface CodingRepairProposalDto {
-  id: string; problemId: string; correctionScope: CodingRepairScope; source: 'AI' | 'MANUAL' | 'REGENERATION'; status: string;
+  id: string; problemId: string; correctionScope: CodingRepairScope; source: 'AI' | 'MANUAL' | 'REGENERATION';
+  status: RepairProposalStatus | string;
   baseUpdatedAt: string; proposedAssessment: SaveFullCodingProblemRequest; changedFields: string[];
   createdByUserId: string; createdAt: string; resolvedByUserId: string | null; resolvedAt: string | null;
+  baseRevisionNumber?: number | null;
+  currentRevisionNumber?: number | null;
+  baseAssessment?: SaveFullCodingProblemRequest | null;
+  conflictReport?: RepairConflictReportDto | null;
 }
 export interface CodingAssessmentRevisionDto {
   id: string; problemId: string; revisionNumber: number; source: string; changedFields: string[];
   validationStatus: string; approvalStatus: string; actorUserId: string; createdAt: string; assessment: SaveFullCodingProblemRequest;
+}
+
+// Bulk Excel Import & Email Outbox types
+
+export interface ParsedUserRow {
+  rowNumber: number;
+  fullName: string;
+  email: string | null;
+  identifier: string;
+  department: string | null;
+  programme: string | null;
+  semester: string | null;
+  sectionGroup: string | null;
+  academicYear: string | null;
+  designation: string | null;
+  valid: boolean;
+  errors: string[];
+}
+
+export interface BulkImportPreviewResponse {
+  targetRole: UserRole;
+  filename: string;
+  totalRows: number;
+  validCount: number;
+  invalidCount: number;
+  rows: ParsedUserRow[];
+}
+
+export interface ImportRowInput {
+  rowNumber: number;
+  fullName: string;
+  email: string;
+  identifier: string;
+  department?: string | null;
+  programme?: string | null;
+  semester?: string | null;
+  sectionGroup?: string | null;
+  academicYear?: string | null;
+  designation?: string | null;
+}
+
+export interface BulkImportExecuteRequest {
+  targetRole: UserRole;
+  filename?: string;
+  rows: ImportRowInput[];
+}
+
+export interface BulkImportJobResponse {
+  id: string;
+  targetRole: UserRole | string;
+  originalFilename: string;
+  uploadedByUserId: string;
+  status: 'COMPLETED' | 'PARTIAL_FAILURE' | 'FAILED' | string;
+  totalRows: number;
+  createdCount: number;
+  failedCount: number;
+  skippedCount: number;
+  createdAt: string;
+}
+
+export interface BulkImportRowResultResponse {
+  id: string;
+  rowNumber: number;
+  fullName: string | null;
+  email: string | null;
+  identifier: string | null;
+  department: string | null;
+  programme: string | null;
+  semester: string | null;
+  sectionGroup: string | null;
+  academicYear: string | null;
+  designation: string | null;
+  rowStatus: 'CREATED' | 'FAILED' | 'SKIPPED' | string;
+  errorMessage: string | null;
+  createdUserId: string | null;
+}
+
+export interface BulkImportDetailResponse {
+  job: BulkImportJobResponse;
+  rows: BulkImportRowResultResponse[];
+}
+
+export interface EmailOutboxSummaryResponse {
+  id: string;
+  recipientUserId: string | null;
+  recipientEmail: string;
+  emailType: string;
+  subject: string;
+  status: 'QUEUED' | 'SENDING' | 'SENT_TO_SMTP' | 'FAILED' | string;
+  attemptCount: number;
+  maxAttempts: number;
+  nextAttemptAt: string | null;
+  lastAttemptAt: string | null;
+  sentAt: string | null;
+  failureCategory: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface PendingActivationItem {
+  userId: string;
+  name: string;
+  email: string;
+  role: UserRole | string;
+  createdAt: string;
+  latestEmail: EmailOutboxSummaryResponse | null;
 }

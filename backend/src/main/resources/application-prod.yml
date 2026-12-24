@@ -18,6 +18,9 @@ app:
   security:
     csrf-cookie-secure: true
     trusted-proxies: ${TRUSTED_PROXIES:}
+  mail:
+    provider: ${MAIL_PROVIDER:smtp}
+    dev-capture-enabled: false
 
 logging:
   level:

@@ -858,6 +858,7 @@ public class AiCourseStudioJdbcRepository {
                 UPDATE public.assessments
                 SET title = ?, instructions_markdown = ?, passing_score_percent = ?,
                     review_status = ?, review_notes = ?, reviewed_by_user_id = ?,
+                    content_revision = content_revision + 1,
                     reviewed_at = NOW(), updated_at = NOW()
                 WHERE id = ?
                 """,
@@ -896,6 +897,11 @@ public class AiCourseStudioJdbcRepository {
                     """,
                     UUID.randomUUID(), questionId, i + 1, opt.optionText(), opt.isCorrect());
         }
+        jdbcTemplate.update("""
+                UPDATE public.assessments
+                SET content_revision = content_revision + 1, updated_at = NOW()
+                WHERE id = (SELECT assessment_id FROM public.assessment_questions WHERE id = ?)
+                """, questionId);
     }
 
     public UUID createFullMcqQuestion(
@@ -928,6 +934,9 @@ public class AiCourseStudioJdbcRepository {
                     """,
                     UUID.randomUUID(), questionId, i + 1, opt.optionText(), opt.isCorrect());
         }
+        jdbcTemplate.update(
+                "UPDATE public.assessments SET content_revision = content_revision + 1, updated_at = NOW() WHERE id = ?",
+                assessmentId);
         return questionId;
     }
 
@@ -962,6 +971,7 @@ public class AiCourseStudioJdbcRepository {
                 SET title = ?, prompt_markdown = ?, input_format = ?, output_format = ?,
                     constraints_text = ?, difficulty = ?, starter_code = ?,
                     passing_score_percent = ?, time_limit_ms = ?, memory_limit_mb = ?,
+                    content_revision = content_revision + 1,
                     validation_status = 'UNVALIDATED',
                     validation_stage = NULL,
                     last_validation_summary = 'Edited; re-validation via Java 21 worker required.',
@@ -976,28 +986,59 @@ public class AiCourseStudioJdbcRepository {
 
         jdbcTemplate.update("""
                 UPDATE public.assessments
-                SET title = ?, instructions_markdown = ?, passing_score_percent = ?, updated_at = NOW()
+                SET title = ?, instructions_markdown = ?, passing_score_percent = ?,
+                    content_revision = content_revision + 1,
+                    updated_at = NOW()
                 WHERE coding_problem_id = ?
                 """,
                 title, promptMarkdown, passingScorePercent, problemId);
 
-        jdbcTemplate.update("DELETE FROM public.coding_test_cases WHERE problem_id = ?", problemId);
-        int order = 1;
+        List<UUID> existingCaseIds = jdbcTemplate.query(
+                "SELECT id FROM public.coding_test_cases WHERE problem_id = ? ORDER BY case_order ASC",
+                (rs, i) -> JdbcRowMappers.getUuid(rs, "id"),
+                problemId);
+
+        List<AiCourseStudioDtos.SaveCodingTestCaseItemRequest> combinedCases = new java.util.ArrayList<>(
+                publicCases.size() + hiddenCases.size());
         for (AiCourseStudioDtos.SaveCodingTestCaseItemRequest tc : publicCases) {
-            jdbcTemplate.update("""
-                    INSERT INTO public.coding_test_cases (
-                        id, problem_id, case_order, is_public, input_data, expected_output, weight, created_at
-                    ) VALUES (?, ?, ?, TRUE, ?, ?, ?, NOW())
-                    """,
-                    UUID.randomUUID(), problemId, order++, tc.inputData(), tc.expectedOutput(), tc.weight());
+            combinedCases.add(new AiCourseStudioDtos.SaveCodingTestCaseItemRequest(
+                    true, tc.inputData(), tc.expectedOutput(), tc.weight()));
         }
         for (AiCourseStudioDtos.SaveCodingTestCaseItemRequest tc : hiddenCases) {
+            combinedCases.add(new AiCourseStudioDtos.SaveCodingTestCaseItemRequest(
+                    false, tc.inputData(), tc.expectedOutput(), tc.weight()));
+        }
+
+        if (!existingCaseIds.isEmpty()) {
+            // Shift existing case_order values to avoid uq_coding_test_cases_order collisions while updating in place.
+            jdbcTemplate.update(
+                    "UPDATE public.coding_test_cases SET case_order = case_order + 100000 WHERE problem_id = ?",
+                    problemId);
+        }
+
+        int sharedCount = Math.min(existingCaseIds.size(), combinedCases.size());
+        for (int i = 0; i < sharedCount; i++) {
+            AiCourseStudioDtos.SaveCodingTestCaseItemRequest tc = combinedCases.get(i);
+            jdbcTemplate.update("""
+                    UPDATE public.coding_test_cases
+                    SET case_order = ?, is_public = ?, input_data = ?, expected_output = ?, weight = ?
+                    WHERE id = ?
+                    """,
+                    i + 1, tc.isPublic(), tc.inputData(), tc.expectedOutput(), tc.weight(), existingCaseIds.get(i));
+        }
+
+        for (int i = sharedCount; i < combinedCases.size(); i++) {
+            AiCourseStudioDtos.SaveCodingTestCaseItemRequest tc = combinedCases.get(i);
             jdbcTemplate.update("""
                     INSERT INTO public.coding_test_cases (
                         id, problem_id, case_order, is_public, input_data, expected_output, weight, created_at
-                    ) VALUES (?, ?, ?, FALSE, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
                     """,
-                    UUID.randomUUID(), problemId, order++, tc.inputData(), tc.expectedOutput(), tc.weight());
+                    UUID.randomUUID(), problemId, i + 1, tc.isPublic(), tc.inputData(), tc.expectedOutput(), tc.weight());
+        }
+
+        for (int i = sharedCount; i < existingCaseIds.size(); i++) {
+            jdbcTemplate.update("DELETE FROM public.coding_test_cases WHERE id = ?", existingCaseIds.get(i));
         }
     }
 

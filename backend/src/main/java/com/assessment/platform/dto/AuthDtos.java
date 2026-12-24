@@ -60,4 +60,14 @@ public final class AuthDtos {
 
     public record ApiMessageResponse(String message) {
     }
+
+    public record EmailActionRequest(
+            @NotBlank(message = "Email is required.")
+            @Email(message = "Enter a valid email address.")
+            @Size(max = 320, message = "Email must not exceed 320 characters.")
+            String email) {
+        public EmailActionRequest {
+            email = email != null ? email.trim() : null;
+        }
+    }
 }

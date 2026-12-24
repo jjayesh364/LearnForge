@@ -17,14 +17,17 @@ import {
   BalancedTreeLineArt,
   SchemaWireframeArt,
 } from '../components/EditorialArtwork';
-import { VerificationBadge } from '../components/StatusBadge';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState, LoadingState } from '../components/ui/LoadingState';
 import { StatusPill } from '../components/ui/StatusPill';
 import { useAuth } from '../context/AuthContext';
-import { formatDateTime, formatStudentApiError } from '../lib/safeContent';
+import {
+  formatDateTime,
+  formatStudentApiError,
+  formatStudentCodingStatus,
+} from '../lib/safeContent';
 import { studentLearningService } from '../services/studentLearningService';
 import { workspaceService } from '../services/workspaceService';
 import type { StudentOfferingSummaryResponse, StudentWorkspaceResponse } from '../types/api';
@@ -35,6 +38,13 @@ function enrollmentTone(offering: StudentOfferingSummaryResponse) {
     return 'danger' as const;
   }
   return 'neutral' as const;
+}
+
+function formatPastCourseStatus(offering: StudentOfferingSummaryResponse): string {
+  if (offering.enrollmentStatus === 'DROPPED') return 'Withdrawn';
+  if (offering.enrollmentStatus === 'TRANSFERRED_OUT') return 'Transferred';
+  if (offering.offeringStatus === 'ARCHIVED') return 'Archived';
+  return 'Completed';
 }
 
 export function StudentLandingPage() {
@@ -146,15 +156,15 @@ export function StudentLandingPage() {
   }, [workspaceMap]);
 
   if (overviewQuery.isLoading || offeringsQuery.isLoading) {
-    return <LoadingState label="Loading student workspace and enrolled courses..." rows={4} />;
+    return <LoadingState label="Loading your courses..." rows={4} />;
   }
 
   if (overviewQuery.error || offeringsQuery.error) {
     const err = overviewQuery.error ?? offeringsQuery.error;
     return (
       <ErrorState
-        title="Unable to load student dashboard"
-        message={formatStudentApiError(err, 'Unable to load your student courses.')}
+        title="Unable to load your dashboard"
+        message={formatStudentApiError(err, 'Unable to load your courses right now.')}
         action={
           <Button
             variant="outline"
@@ -171,27 +181,22 @@ export function StudentLandingPage() {
     );
   }
 
-  const overview = overviewQuery.data;
-
   return (
     <div className="space-y-8">
-      {/* Large Sand Hero: Real Student Progress + Concept D Illustrated Tiles */}
-      <section className="bg-sand p-6 sm:p-8">
+      {/* Large Sand Hero: Student Progress + Illustrated Tiles */}
+      <section className="rounded-panel border border-sand-line bg-sand p-6 sm:p-8">
         <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-5">
             <p className="text-xs font-medium text-charcoal-muted">
-              Welcome back{user ? `, ${user.name}` : ''} · Learning Portal
+              Welcome back{user ? `, ${user.name}` : ''}
             </p>
             <h1 className="mt-2 font-display text-3xl font-bold tracking-[-0.03em] leading-[1.12] text-charcoal sm:text-4xl">
-              Student Workspace
+              My Learning Dashboard
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-charcoal-muted">{overview?.message}</p>
-
-            <div className="mt-4">
-              <p className="inline-flex items-center rounded-control border border-sand-strong bg-cream px-2.5 py-1 font-mono text-xs text-charcoal">
-                Verified Server Role: {overview?.role} ({overview?.phaseStatus})
-              </p>
-            </div>
+            <p className="mt-3 text-sm leading-relaxed text-charcoal-muted">
+              Track your enrolled courses, pick up where you left off, and stay on top of upcoming
+              quizzes and coding assignments.
+            </p>
 
             <div className="mt-5 flex flex-wrap gap-2.5">
               {activeOfferings[0] ? (
@@ -200,23 +205,22 @@ export function StudentLandingPage() {
                   className={buttonClasses({ variant: 'primary' })}
                 >
                   <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Resume {activeOfferings[0].courseCode ?? 'Course'}</span>
+                  <span>Continue Learning</span>
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               ) : null}
               <Link to="/change-password" className={buttonClasses({ variant: 'outline' })}>
                 <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Security Settings</span>
+                <span>Account Security</span>
               </Link>
-              <VerificationBadge label="Session Active" />
             </div>
           </div>
 
           <div className="grid gap-3.5 sm:grid-cols-3 lg:col-span-7">
-            <article className="flex flex-col justify-between bg-cream p-4">
+            <article className="flex flex-col justify-between rounded-card bg-cream p-4">
               <div>
-                <p className="font-mono text-xs font-semibold text-charcoal">01 · ENROLLED</p>
-                <h2 className="mt-1 font-display text-base font-bold leading-snug text-charcoal">
+                <p className="text-xs font-semibold text-charcoal-muted">Enrolled Courses</p>
+                <h2 className="mt-1 font-display text-lg font-bold leading-snug text-charcoal">
                   {activeOfferings.length} Active {activeOfferings.length === 1 ? 'Course' : 'Courses'}
                 </h2>
               </div>
@@ -225,11 +229,11 @@ export function StudentLandingPage() {
               </div>
             </article>
 
-            <article className="flex flex-col justify-between bg-mustard p-4">
+            <article className="flex flex-col justify-between rounded-card bg-mustard p-4">
               <div>
-                <p className="font-mono text-xs font-semibold text-charcoal">02 · QUIZZES</p>
-                <h2 className="mt-1 font-display text-base font-bold leading-snug text-charcoal">
-                  {recentQuizzes.length} Attempted {recentQuizzes.length === 1 ? 'Quiz' : 'Quizzes'}
+                <p className="text-xs font-semibold text-charcoal">Quizzes</p>
+                <h2 className="mt-1 font-display text-lg font-bold leading-snug text-charcoal">
+                  {recentQuizzes.length} {recentQuizzes.length === 1 ? 'Quiz' : 'Quizzes'} Taken
                 </h2>
               </div>
               <div className="mt-3">
@@ -237,11 +241,11 @@ export function StudentLandingPage() {
               </div>
             </article>
 
-            <article className="flex flex-col justify-between bg-lavender p-4 text-cream">
+            <article className="flex flex-col justify-between rounded-card bg-lavender p-4 text-cream">
               <div>
-                <p className="font-mono text-xs font-semibold text-cream/90">03 · JAVA 21</p>
-                <h2 className="mt-1 font-display text-base font-bold leading-snug">
-                  {recentCoding.length} Coding {recentCoding.length === 1 ? 'Lab' : 'Labs'} Run
+                <p className="text-xs font-semibold text-cream/90">Coding</p>
+                <h2 className="mt-1 font-display text-lg font-bold leading-snug">
+                  {recentCoding.length} {recentCoding.length === 1 ? 'Assignment' : 'Assignments'}
                 </h2>
               </div>
               <div className="mt-3">
@@ -255,13 +259,13 @@ export function StudentLandingPage() {
       {/* Main Content + Progression Sidebar */}
       <div className="grid gap-8 lg:grid-cols-12">
         <div className="space-y-8 lg:col-span-8">
-          {/* Active Offerings */}
-          <section aria-label="Active course offerings" className="space-y-4">
+          {/* Active Courses */}
+          <section aria-label="My courses" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2 border-b border-sand-line pb-3">
               <div>
-                <h2 className="font-display text-xl font-bold text-charcoal">Active Course Offerings</h2>
+                <h2 className="font-display text-xl font-bold text-charcoal">My Courses</h2>
                 <p className="mt-0.5 text-xs text-charcoal-muted">
-                  Access chapters, learning materials, conceptual quizzes, and Java 21 coding labs.
+                  Open a course to read lessons, take quizzes, and complete coding assignments.
                 </p>
               </div>
               <StatusPill label={`${activeOfferings.length} Active`} tone="lavender" />
@@ -270,14 +274,14 @@ export function StudentLandingPage() {
             {offerings.length === 0 ? (
               <EmptyState
                 icon={<BookOpenCheck className="h-5 w-5" aria-hidden="true" />}
-                title="No course offerings assigned yet"
-                description="Once faculty or an administrator maps you to a published course offering, it will appear here automatically."
+                title="No courses yet"
+                description="When your instructor enrolls you in a course, it will appear here automatically."
               />
             ) : activeOfferings.length === 0 ? (
               <EmptyState
                 icon={<BookOpenCheck className="h-5 w-5" aria-hidden="true" />}
-                title="No active course offerings"
-                description="All current enrollments are historical or archived. Review preserved results in Historical Offerings below."
+                title="No active courses"
+                description="You have no currently active courses. You can still review your completed work in Past Courses below."
               />
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
@@ -294,10 +298,10 @@ export function StudentLandingPage() {
                     <Card key={o.offeringId}>
                       <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-lavender-deep">
-                            {o.courseCode ?? 'COURSE'} · {o.academicTerm}
+                          <span className="text-xs font-semibold text-lavender-deep">
+                            {o.courseCode ?? 'Course'} · {o.academicTerm}
                           </span>
-                          <StatusPill label="Active Learning" tone="success" withDot />
+                          <StatusPill label="Active" tone="success" withDot />
                         </div>
                         <CardTitle className="mt-1">{o.courseTitle ?? o.offeringTitle}</CardTitle>
                         <CardDescription>{o.offeringTitle}</CardDescription>
@@ -305,9 +309,9 @@ export function StudentLandingPage() {
                       <CardContent className="space-y-4">
                         <div>
                           <div className="flex items-center justify-between text-xs text-charcoal">
-                            <span>Chapter Progress</span>
-                            <span className="font-mono font-semibold">
-                              {completed}/{total} completed ({o.unlockedChapters} unlocked)
+                            <span>Progress</span>
+                            <span className="font-semibold">
+                              {completed} of {total} chapters completed
                             </span>
                           </div>
                           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-control bg-sand">
@@ -318,9 +322,9 @@ export function StudentLandingPage() {
                         <div className="space-y-1 text-xs text-charcoal-muted">
                           {nextUnlockedChapter ? (
                             <p>
-                              Next unlocked:{' '}
+                              Current chapter:{' '}
                               <span className="font-medium text-charcoal">
-                                Ch. {nextUnlockedChapter.chapterOrder} · {nextUnlockedChapter.title}
+                                Chapter {nextUnlockedChapter.chapterOrder} · {nextUnlockedChapter.title}
                               </span>
                             </p>
                           ) : null}
@@ -337,7 +341,7 @@ export function StudentLandingPage() {
                           to={`/student/offerings/${o.offeringId}`}
                           className={buttonClasses({ variant: 'primary', size: 'sm' })}
                         >
-                          <span>Open Course Workspace</span>
+                          <span>Continue Learning</span>
                           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                       </CardContent>
@@ -348,21 +352,20 @@ export function StudentLandingPage() {
             )}
           </section>
 
-          {/* Historical / Inactive Offerings */}
+          {/* Past / Completed Courses */}
           {historicalOfferings.length > 0 ? (
-            <section aria-label="Historical course offerings" className="space-y-4">
+            <section aria-label="Past courses" className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-2 border-b border-sand-line pb-3">
                 <div>
                   <h2 className="flex items-center gap-2 font-display text-xl font-bold text-charcoal">
                     <History className="h-5 w-5 text-charcoal-subtle" aria-hidden="true" />
-                    <span>Historical &amp; Past Offerings</span>
+                    <span>Past Courses</span>
                   </h2>
                   <p className="mt-0.5 text-xs text-charcoal-muted">
-                    Dropped, transferred-out, or archived offerings remain read-only so your past scores and code
-                    stay preserved.
+                    Completed or archived courses remain available in read-only mode so you can review your scores and submitted work.
                   </p>
                 </div>
-                <StatusPill label={`${historicalOfferings.length} Historical`} tone="neutral" />
+                <StatusPill label={`${historicalOfferings.length} Past`} tone="neutral" />
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
@@ -370,11 +373,11 @@ export function StudentLandingPage() {
                   <Card key={o.offeringId} className="bg-sand-soft">
                     <CardHeader>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-charcoal-subtle">
-                          {o.courseCode ?? 'HISTORICAL'} · {o.academicTerm}
+                        <span className="text-xs font-semibold text-charcoal-subtle">
+                          {o.courseCode ?? 'Course'} · {o.academicTerm}
                         </span>
                         <StatusPill
-                          label={`${o.enrollmentStatus} · ${o.offeringStatus}`}
+                          label={formatPastCourseStatus(o)}
                           tone={enrollmentTone(o)}
                         />
                       </div>
@@ -385,7 +388,7 @@ export function StudentLandingPage() {
                       <p className="flex items-center gap-1.5 text-xs text-charcoal-muted">
                         <Lock className="h-3.5 w-3.5 text-charcoal-subtle" aria-hidden="true" />
                         <span>
-                          Read-only historical record
+                          Read-only archive
                           {o.endedAt ? ` · Ended ${formatDateTime(o.endedAt)}` : ''}
                         </span>
                       </p>
@@ -393,7 +396,7 @@ export function StudentLandingPage() {
                         to={`/student/offerings/${o.offeringId}`}
                         className={buttonClasses({ variant: 'outline', size: 'sm' })}
                       >
-                        <span>View Historical Results</span>
+                        <span>View Past Results</span>
                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                     </CardContent>
@@ -404,13 +407,13 @@ export function StudentLandingPage() {
           ) : null}
         </div>
 
-        {/* Right Sidebar: Recent Quiz & Coding Results + Dual-Gate Policy */}
+        {/* Right Sidebar: Recent Quiz & Coding Results */}
         <aside className="space-y-6 lg:col-span-4 lg:border-l lg:border-sand-line lg:pl-7">
           <div className="space-y-3">
             <h2 className="font-display text-lg font-bold text-charcoal">Recent Quiz Results</h2>
             {recentQuizzes.length === 0 ? (
               <p className="rounded-control border border-sand-line bg-sand-soft p-3 text-xs text-charcoal-muted">
-                No quiz attempts recorded yet.
+                No quizzes completed yet. Open a course to get started.
               </p>
             ) : (
               <div className="space-y-2">
@@ -421,14 +424,14 @@ export function StudentLandingPage() {
                     className="block rounded-control border border-sand-line bg-cream p-3 transition-colors hover:bg-sand-soft"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-charcoal-subtle">
+                      <span className="text-[11px] font-semibold text-charcoal-subtle">
                         {q.courseLabel} · {q.chapterTitle}
                       </span>
                       <StatusPill
                         label={
                           q.bestScore !== null
-                            ? `${q.bestScore}% · ${q.passed ? 'PASS' : 'FAIL'}`
-                            : `${q.attemptCount} attempts`
+                            ? `${q.bestScore}% · ${q.passed ? 'Passed' : 'Needs Review'}`
+                            : `${q.attemptCount} ${q.attemptCount === 1 ? 'attempt' : 'attempts'}`
                         }
                         tone={q.passed ? 'success' : 'mustard'}
                         icon={q.passed ? <CheckCircle2 className="h-3 w-3" /> : undefined}
@@ -442,10 +445,10 @@ export function StudentLandingPage() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-charcoal">Recent Coding Submissions</h2>
+            <h2 className="font-display text-lg font-bold text-charcoal">Recent Coding Results</h2>
             {recentCoding.length === 0 ? (
               <p className="rounded-control border border-sand-line bg-sand-soft p-3 text-xs text-charcoal-muted">
-                No Java 21 coding submissions recorded yet.
+                No coding assignments submitted yet.
               </p>
             ) : (
               <div className="space-y-2">
@@ -456,15 +459,13 @@ export function StudentLandingPage() {
                     className="block rounded-control border border-sand-line bg-cream p-3 transition-colors hover:bg-sand-soft"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-charcoal-subtle">
+                      <span className="text-[11px] font-semibold text-charcoal-subtle">
                         {c.courseLabel} · {c.chapterTitle}
                       </span>
                       <StatusPill
-                        label={
-                          c.latestStatus
-                            ? `${c.latestStatus}${c.bestScore !== null ? ` (${c.bestScore}%)` : ''}`
-                            : 'Submitted'
-                        }
+                        label={`${formatStudentCodingStatus(c.latestStatus, c.passed)}${
+                          c.bestScore !== null ? ` (${c.bestScore}%)` : ''
+                        }`}
                         tone={c.passed ? 'success' : 'lavender'}
                         icon={<Code2 className="h-3 w-3" />}
                       />
@@ -476,16 +477,12 @@ export function StudentLandingPage() {
             )}
           </div>
 
-          <div className="bg-sand p-4 text-xs">
-            <p className="font-display text-sm font-bold text-charcoal">Dual-Gate Chapter Unlock</p>
+          <div className="rounded-card border border-sand-line bg-sand p-4 text-xs">
+            <p className="font-display text-sm font-bold text-charcoal">How Chapters Unlock</p>
             <p className="mt-1 leading-relaxed text-charcoal-muted">
-              Every chapter after Chapter 1 unlocks once you pass both its preceding chapter&apos;s required Quiz and
-              Java 21 Coding Assessment on the current offering version.
+              Chapters after Chapter 1 unlock automatically once you pass both the quiz and the
+              coding assignment in the previous chapter.
             </p>
-            <span className="mt-3 inline-flex items-center gap-1.5 bg-cream px-2.5 py-1 font-mono text-[11px] font-semibold text-charcoal">
-              <span className="h-2 w-2 rounded-full bg-lavender" aria-hidden="true" />
-              Authoritative Server Gate
-            </span>
           </div>
         </aside>
       </div>

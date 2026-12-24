@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AlertBanner } from '../AlertBanner';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { CodingRepairProposalDiff } from './CodingRepairProposalDiff';
 import { SafeMarkdown } from '../student/SafeMarkdown';
 import { formatCodingProse } from '../../utils/codingTextFormatter';
 import { Button } from '../ui/Button';
@@ -29,7 +30,6 @@ import type {
   ReviewStudioLessonDto,
   ReviewStudioMaterialDto,
   CodingRepairProposalDto,
-  CodingRepairScope,
   CodingAssessmentRevisionDto,
   SaveFullMcqQuestionRequest,
   SaveMaterialMetadataRequest,
@@ -757,17 +757,19 @@ export function ReviewChapterContentSections({
   const [cpStarter, setCpStarter] = useState(cp?.starterCode ?? '');
   const [cpRefSolution, setCpRefSolution] = useState(cp?.referenceSolutionCode ?? '');
   const [cpPassing, setCpPassing] = useState(cp?.passingScorePercent ?? 70);
+  const [cpTimeLimitMs, setCpTimeLimitMs] = useState(cp?.timeLimitMs ?? 2000);
+  const [cpMemoryLimitMb, setCpMemoryLimitMb] = useState(cp?.memoryLimitMb ?? 256);
   const [cpPublicCases, setCpPublicCases] = useState(cp?.publicTestCases ?? []);
   const [cpHiddenCases, setCpHiddenCases] = useState(cp?.hiddenTestCases ?? []);
-  const [repairScope, setRepairScope] = useState<CodingRepairScope>('ENTIRE_ASSESSMENT');
-  const [repairInstruction, setRepairInstruction] = useState('');
   const [repairProposal, setRepairProposal] = useState<CodingRepairProposalDto | null>(null);
+  const [repairNotice, setRepairNotice] = useState<string | null>(null);
   const [repairError, setRepairError] = useState<string | null>(null);
   const [repairBusy, setRepairBusy] = useState(false);
   const [revisionHistoryOpen, setRevisionHistoryOpen] = useState(false);
   const [revisions, setRevisions] = useState<CodingAssessmentRevisionDto[]>([]);
   const [selectedRevision, setSelectedRevision] = useState<CodingAssessmentRevisionDto | null>(null);
   const [restoreRevision, setRestoreRevision] = useState<CodingAssessmentRevisionDto | null>(null);
+  const lastProposalSyncKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     setRevealHiddenCases(false);
@@ -775,10 +777,18 @@ export function ReviewChapterContentSections({
     setCodingPreviewMode(false);
     setQuizStudentPreview(false);
     setAddingQuestion(false);
+    setRepairProposal(null);
+    setRepairNotice(null);
+    setRepairError(null);
+    setRevisionHistoryOpen(false);
+    setRevisions([]);
+    setSelectedRevision(null);
+    setRestoreRevision(null);
+    lastProposalSyncKeyRef.current = null;
   }, [chapter.id]);
 
   useEffect(() => {
-    if (!cp) return;
+    if (!cp || editingCoding) return;
     setCpTitle(cp.title);
     setCpPrompt(cp.promptMarkdown);
     setCpInputFmt(cp.inputFormat ?? '');
@@ -788,9 +798,41 @@ export function ReviewChapterContentSections({
     setCpStarter(cp.starterCode ?? '');
     setCpRefSolution(cp.referenceSolutionCode ?? '');
     setCpPassing(cp.passingScorePercent);
+    setCpTimeLimitMs(cp.timeLimitMs);
+    setCpMemoryLimitMb(cp.memoryLimitMb);
     setCpPublicCases(cp.publicTestCases);
     setCpHiddenCases(cp.hiddenTestCases);
-  }, [cp?.id, cp?.updatedAt]);
+  }, [cp?.id, cp?.updatedAt, editingCoding]);
+
+  useEffect(() => {
+    const problemId = cp?.id;
+    if (!problemId || !courseStudioService.getPendingCodingRepairProposal) {
+      return;
+    }
+    // Skip duplicate fetches for identical problem/validation/timestamp state
+    const syncKey = `${problemId}|${cp?.validationStatus ?? ''}|${cp?.updatedAt ?? ''}|${cp?.lastValidatedAt ?? ''}`;
+    if (lastProposalSyncKeyRef.current === syncKey) {
+      return;
+    }
+    lastProposalSyncKeyRef.current = syncKey;
+
+    let active = true;
+    void courseStudioService
+      .getPendingCodingRepairProposal(problemId)
+      .then((pending) => {
+        if (!active) return;
+        setRepairProposal(pending ?? null);
+      })
+      .catch(() => {
+        // Allow retry on next state update/poll without wiping current UI state
+        if (active) {
+          lastProposalSyncKeyRef.current = null;
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [cp?.id, cp?.validationStatus, cp?.updatedAt, cp?.lastValidatedAt]);
 
   return (
     <div className="space-y-6">
@@ -976,7 +1018,7 @@ export function ReviewChapterContentSections({
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      disabled={isBusy}
+                      disabled={isBusy || repairBusy || repairProposal !== null}
                       onClick={async () => {
                         await onCreateMcqQuestion(quiz.id, {
                           promptMarkdown: newQPrompt,
@@ -1071,16 +1113,13 @@ export function ReviewChapterContentSections({
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditingCoding(true)}>
-                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" /> Edit Manually
+                  <Button size="sm" variant="outline" onClick={() => setEditingCoding((p) => !p)}>
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {editingCoding ? 'View Read-Only' : 'Edit Manually'}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setCodingPreviewMode((p) => !p)}>
                     <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                     {codingPreviewMode ? 'Exit Student Preview' : 'Preview Problem'}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditingCoding((p) => !p)}>
-                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {editingCoding ? 'View Read-Only' : 'Edit Coding Lab'}
                   </Button>
                   <Button size="sm" variant="outline" onClick={async () => {
                     setRepairBusy(true); setRepairError(null);
@@ -1128,20 +1167,123 @@ export function ReviewChapterContentSections({
                 </div>
               </div>
 
-              <div className="rounded-card border border-lavender/40 bg-lavender/10 p-3">
-                <p className="text-xs font-bold text-charcoal">AI Assessment Repair Studio</p>
-                <p className="mt-1 text-xs text-charcoal-muted">Creates a reviewable proposal only; it never changes this lab until you accept it.</p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
-                  <select value={repairScope} onChange={(e) => setRepairScope(e.target.value as CodingRepairScope)} className="rounded-control border border-sand-strong bg-cream px-2 py-1.5 text-xs">
-                    <option value="STARTER_CODE">Starter code</option><option value="REFERENCE_SOLUTION">Reference solution</option>
-                    <option value="PUBLIC_TEST_CASES">Public tests</option><option value="HIDDEN_TEST_CASES">Hidden tests</option>
-                    <option value="PROBLEM_STATEMENT">Problem statement</option><option value="ENTIRE_ASSESSMENT">Entire assessment</option>
-                  </select>
-                  <input value={repairInstruction} onChange={(e) => setRepairInstruction(e.target.value)} placeholder="Optional correction instruction" className="rounded-control border border-sand-strong bg-cream px-2 py-1.5 text-xs" />
-                  <Button size="sm" disabled={repairBusy || isBusy} onClick={async () => { setRepairBusy(true); setRepairError(null); try { setRepairProposal(await courseStudioService.generateCodingRepairProposal(cp.id, repairScope, repairInstruction || undefined)); } catch (e) { setRepairError(e instanceof Error ? e.message : 'Unable to generate repair proposal.'); } finally { setRepairBusy(false); } }}>Fix with AI</Button>
+              <div className="rounded-card border border-lavender/40 bg-lavender/10 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-charcoal">AI Assessment Repair Studio</p>
+                    <p className="mt-1 text-xs text-charcoal-muted">
+                      Automatically analyses problem statement, starter code, reference solution, public/hidden tests,
+                      difficulty, and constraints to create a reviewable proposal without modifying the active lab.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="lavender"
+                    disabled={repairBusy || isBusy || repairProposal !== null}
+                    onClick={async () => {
+                      setRepairBusy(true);
+                      setRepairError(null);
+                      setRepairNotice(null);
+                      try {
+                        const created = await courseStudioService.generateCodingRepairProposal(
+                          cp.id,
+                          'ENTIRE_ASSESSMENT',
+                        );
+                        setRepairProposal(created);
+                        setRepairNotice('Repair proposal generated. Review the Current vs Proposed changes below before accepting.');
+                      } catch (e) {
+                        setRepairError(e instanceof Error ? e.message : 'Unable to generate repair proposal.');
+                      } finally {
+                        setRepairBusy(false);
+                      }
+                    }}
+                  >
+                    {repairBusy ? 'Analysing Assessment...' : 'Fix with AI'}
+                  </Button>
                 </div>
-                {repairError ? <p className="mt-2 text-xs text-semantic-danger">{repairError}</p> : null}
-                {repairProposal ? <div className="mt-3 rounded-control border border-sand-line bg-cream p-2.5 text-xs"><p className="font-semibold">Before/after proposal: {repairProposal.changedFields.join(', ') || 'No semantic changes detected'}</p><p className="mt-1 text-charcoal-muted">Source: {repairProposal.source} · Created {new Date(repairProposal.createdAt).toLocaleString()}</p><div className="mt-2 flex gap-2"><Button size="sm" disabled={repairBusy} onClick={async () => { setRepairBusy(true); try { await courseStudioService.acceptCodingRepairProposal(repairProposal.id, cp.updatedAt); setRepairProposal(null); await onRepairApplied?.(); } catch (e) { setRepairError(e instanceof Error ? e.message : 'Unable to accept proposal.'); } finally { setRepairBusy(false); } }}>Accept Proposal</Button><Button size="sm" variant="ghost" disabled={repairBusy} onClick={async () => { setRepairBusy(true); try { await courseStudioService.rejectCodingRepairProposal(repairProposal.id); setRepairProposal(null); } catch (e) { setRepairError(e instanceof Error ? e.message : 'Unable to reject proposal.'); } finally { setRepairBusy(false); } }}>Reject Proposal</Button></div></div> : null}
+                {repairProposal ? (
+                  <p className="mt-2 text-[11px] font-medium text-charcoal-muted">
+                    A pending repair proposal is awaiting review. Accept or reject it before generating another.
+                  </p>
+                ) : null}
+                {repairNotice ? (
+                  <div className="mt-2">
+                    <AlertBanner variant="success" message={repairNotice} />
+                  </div>
+                ) : null}
+                {repairError ? (
+                  <div className="mt-2">
+                    <AlertBanner variant="error" message={repairError} />
+                  </div>
+                ) : null}
+                {repairProposal ? (
+                  <CodingRepairProposalDiff
+                    current={cp}
+                    proposal={repairProposal}
+                    previewMode={codingPreviewMode}
+                    isBusy={repairBusy}
+                    onAccept={async () => {
+                      setRepairBusy(true);
+                      setRepairError(null);
+                      setRepairNotice(null);
+                      try {
+                        await courseStudioService.acceptCodingRepairProposal(repairProposal.id, cp.updatedAt);
+                        setRepairProposal(null);
+                        setRepairNotice('Repair proposal accepted. Saved as a new UNVALIDATED revision.');
+                        await onRepairApplied?.();
+                      } catch (e) {
+                        setRepairError(e instanceof Error ? e.message : 'Unable to accept proposal.');
+                      } finally {
+                        setRepairBusy(false);
+                      }
+                    }}
+                    onRefresh={async () => {
+                      setRepairBusy(true);
+                      setRepairError(null);
+                      setRepairNotice(null);
+                      try {
+                        const refreshed = await courseStudioService.refreshCodingRepairProposal(repairProposal.id);
+                        setRepairProposal(refreshed);
+                      } catch (e) {
+                        setRepairError(e instanceof Error ? e.message : 'Unable to refresh proposal.');
+                      } finally {
+                        setRepairBusy(false);
+                      }
+                    }}
+                    onRebase={async (resolutions) => {
+                      setRepairBusy(true);
+                      setRepairError(null);
+                      setRepairNotice(null);
+                      try {
+                        const rebased = await courseStudioService.rebaseCodingRepairProposal(
+                          repairProposal.id,
+                          cp.updatedAt,
+                          resolutions,
+                        );
+                        setRepairProposal(rebased);
+                        setRepairNotice('Proposal rebased against the latest assessment revision. Review and accept when ready.');
+                      } catch (e) {
+                        setRepairError(e instanceof Error ? e.message : 'Unable to rebase proposal.');
+                      } finally {
+                        setRepairBusy(false);
+                      }
+                    }}
+                    onReject={async () => {
+                      setRepairBusy(true);
+                      setRepairError(null);
+                      setRepairNotice(null);
+                      try {
+                        await courseStudioService.rejectCodingRepairProposal(repairProposal.id);
+                        setRepairProposal(null);
+                        setRepairNotice('Pending repair proposal rejected.');
+                      } catch (e) {
+                        setRepairError(e instanceof Error ? e.message : 'Unable to reject proposal.');
+                      } finally {
+                        setRepairBusy(false);
+                      }
+                    }}
+                  />
+                ) : null}
               </div>
               {revisionHistoryOpen ? <div className="rounded-card border border-sand-line bg-sand-soft p-3 text-xs">
                 <p className="font-bold text-charcoal">Revision History</p>
@@ -1267,16 +1409,46 @@ export function ReviewChapterContentSections({
                       />
                     </div>
                   </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`cp-time-${cp.id}`} className="block text-xs font-semibold text-charcoal">
+                        Time Limit (ms, 500–2000)
+                      </label>
+                      <input
+                        id={`cp-time-${cp.id}`}
+                        type="number"
+                        min={500}
+                        max={2000}
+                        value={cpTimeLimitMs}
+                        onChange={(e) => setCpTimeLimitMs(Number(e.target.value))}
+                        className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`cp-mem-${cp.id}`} className="block text-xs font-semibold text-charcoal">
+                        Memory Limit (MB, 128–512)
+                      </label>
+                      <input
+                        id={`cp-mem-${cp.id}`}
+                        type="number"
+                        min={128}
+                        max={512}
+                        value={cpMemoryLimitMb}
+                        onChange={(e) => setCpMemoryLimitMb(Number(e.target.value))}
+                        className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-sm"
+                      />
+                    </div>
+                  </div>
                   <div>
                     <label htmlFor={`cp-prompt-${cp.id}`} className="block text-xs font-semibold text-charcoal">
                       Problem Statement
                     </label>
                     <textarea
                       id={`cp-prompt-${cp.id}`}
-                      rows={4}
+                      rows={6}
                       value={cpPrompt}
                       onChange={(e) => setCpPrompt(e.target.value)}
-                      className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-xs"
+                      className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-xs leading-relaxed"
                     />
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -1317,29 +1489,29 @@ export function ReviewChapterContentSections({
                       />
                     </div>
                   </div>
-                  <div className="grid gap-3 lg:grid-cols-2">
-                    <div>
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="min-w-0">
                       <label htmlFor={`cp-starter-${cp.id}`} className="block text-xs font-semibold text-charcoal">
                         Java 21 Starter Code (Main.java)
                       </label>
                       <textarea
                         id={`cp-starter-${cp.id}`}
-                        rows={7}
+                        rows={14}
                         value={cpStarter}
                         onChange={(e) => setCpStarter(e.target.value)}
-                        className="mt-1 w-full rounded-control border border-charcoal bg-charcoal-editor p-2.5 font-mono text-xs text-cream"
+                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-cream"
                       />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <label htmlFor={`cp-ref-${cp.id}`} className="block text-xs font-semibold text-charcoal">
                         Admin Reference Solution (Used Only for Worker Validation)
                       </label>
                       <textarea
                         id={`cp-ref-${cp.id}`}
-                        rows={7}
+                        rows={14}
                         value={cpRefSolution}
                         onChange={(e) => setCpRefSolution(e.target.value)}
-                        className="mt-1 w-full rounded-control border border-charcoal bg-charcoal-editor p-2.5 font-mono text-xs text-cream"
+                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-cream"
                       />
                     </div>
                   </div>
@@ -1374,6 +1546,38 @@ export function ReviewChapterContentSections({
                       </div>
                       {cpPublicCases.map((tc, idx) => (
                         <div key={tc.id} className="space-y-1.5 rounded-control border border-sand-line bg-cream p-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-charcoal">Public Case #{idx + 1}</span>
+                            <div className="flex items-center gap-2">
+                              <label htmlFor={`pub-wt-${tc.id}`} className="text-[11px] font-semibold">
+                                Weight
+                              </label>
+                              <input
+                                id={`pub-wt-${tc.id}`}
+                                type="number"
+                               min={1}
+                                max={1000}
+                                value={tc.weight}
+                                onChange={(e) =>
+                                  setCpPublicCases((prev) =>
+                                    prev.map((c, i) => (i === idx ? { ...c, weight: Number(e.target.value) } : c)),
+                                  )
+                                }
+                                className="w-20 rounded-control border border-sand-strong bg-cream px-2 py-0.5 font-mono text-[11px]"
+                              />
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={cpPublicCases.length <= 1}
+                                aria-label={`Remove Public Case #${idx + 1}`}
+                                onClick={() =>
+                                  setCpPublicCases((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
                           <div className="grid gap-2 sm:grid-cols-2">
                             <div>
                               <label htmlFor={`pub-in-${tc.id}`} className="block text-[11px] font-semibold">
@@ -1440,6 +1644,38 @@ export function ReviewChapterContentSections({
                       </div>
                       {cpHiddenCases.map((tc, idx) => (
                         <div key={tc.id} className="space-y-1.5 rounded-control border border-sand-line bg-cream p-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-charcoal">Hidden Case #{idx + 1}</span>
+                            <div className="flex items-center gap-2">
+                              <label htmlFor={`hid-wt-${tc.id}`} className="text-[11px] font-semibold">
+                                Weight
+                              </label>
+                              <input
+                                id={`hid-wt-${tc.id}`}
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={tc.weight}
+                                onChange={(e) =>
+                                  setCpHiddenCases((prev) =>
+                                    prev.map((c, i) => (i === idx ? { ...c, weight: Number(e.target.value) } : c)),
+                                  )
+                                }
+                                className="w-20 rounded-control border border-sand-strong bg-cream px-2 py-0.5 font-mono text-[11px]"
+                              />
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={cpHiddenCases.length <= 1}
+                                aria-label={`Remove Hidden Case #${idx + 1}`}
+                                onClick={() =>
+                                  setCpHiddenCases((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
                           <div className="grid gap-2 sm:grid-cols-2">
                             <div>
                               <label htmlFor={`hid-in-${tc.id}`} className="block text-[11px] font-semibold">
@@ -1482,10 +1718,26 @@ export function ReviewChapterContentSections({
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      disabled={isBusy}
+                      disabled={isBusy || repairBusy || repairProposal !== null}
                       onClick={async () => {
-                        setRepairBusy(true);
                         setRepairError(null);
+                        if (!Number.isFinite(cpTimeLimitMs) || cpTimeLimitMs < 500 || cpTimeLimitMs > 2000) {
+                          setRepairError('Time limit must be between 500 and 2000 ms.');
+                          return;
+                        }
+                        if (!Number.isFinite(cpMemoryLimitMb) || cpMemoryLimitMb < 128 || cpMemoryLimitMb > 512) {
+                          setRepairError('Memory limit must be between 128 and 512 MB.');
+                          return;
+                        }
+                        if (cpPublicCases.length === 0 || cpHiddenCases.length === 0) {
+                          setRepairError('At least one public and one hidden test case are required.');
+                          return;
+                        }
+                        if ([...cpPublicCases, ...cpHiddenCases].some((c) => !Number.isFinite(c.weight) || c.weight < 1 || c.weight > 1000)) {
+                          setRepairError('Each test case weight must be between 1 and 1000.');
+                          return;
+                        }
+                        setRepairBusy(true);
                         try {
                           const proposal = await courseStudioService.createManualCodingRepairProposal(cp.id, 'ENTIRE_ASSESSMENT', {
                           title: cpTitle,
@@ -1497,8 +1749,8 @@ export function ReviewChapterContentSections({
                           starterCode: cpStarter,
                           referenceSolutionCode: cpRefSolution,
                           passingScorePercent: cpPassing,
-                          timeLimitMs: cp.timeLimitMs,
-                          memoryLimitMb: cp.memoryLimitMb,
+                          timeLimitMs: cpTimeLimitMs,
+                          memoryLimitMb: cpMemoryLimitMb,
                           publicTestCases: cpPublicCases.map((c) => ({
                             isPublic: true,
                             inputData: c.inputData,

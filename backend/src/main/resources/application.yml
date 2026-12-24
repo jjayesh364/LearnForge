@@ -42,6 +42,21 @@ spring:
     jdbc:
       initialize-schema: never
 
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS:true}
+          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${SMTP_TIMEOUT_MS:10000}
+          writetimeout: ${SMTP_WRITE_TIMEOUT_MS:10000}
+
 server:
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: none
@@ -120,6 +135,19 @@ app:
   coding:
     validation-queue-timeout-seconds: ${CODING_VALIDATION_QUEUE_TIMEOUT_SECONDS:45}
     validation-stale-lease-grace-seconds: ${CODING_VALIDATION_STALE_LEASE_GRACE_SECONDS:15}
+  mail:
+    provider: ${MAIL_PROVIDER:dev-capture}
+    from-address: ${MAIL_FROM_ADDRESS:learnforgeteam@gmail.com}
+    from-name: ${MAIL_FROM_NAME:LearnForge}
+    public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:5173}
+    support-email: ${MAIL_SUPPORT_EMAIL:learnforgeteam@gmail.com}
+    dev-capture-enabled: ${MAIL_DEV_CAPTURE_ENABLED:true}
+    outbox:
+      enabled: ${MAIL_OUTBOX_ENABLED:true}
+      poll-interval-ms: ${MAIL_OUTBOX_POLL_INTERVAL_MS:5000}
+      batch-size: ${MAIL_OUTBOX_BATCH_SIZE:20}
+      max-attempts: ${MAIL_OUTBOX_MAX_ATTEMPTS:5}
+      base-backoff-seconds: ${MAIL_OUTBOX_BASE_BACKOFF_SECONDS:30}
   ai:
     provider: ${AI_PROVIDER:gemini}
     rate-limit:

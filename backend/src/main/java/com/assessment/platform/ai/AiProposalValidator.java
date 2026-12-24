@@ -375,6 +375,27 @@ public final class AiProposalValidator {
         List<AiProposalDtos.CodingTestCasePayload> hiddenCases = validateTestCases(
                 problem.hiddenTestCases(), "hiddenTestCases");
 
+        List<com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput> qualityCases = new ArrayList<>();
+        publicCases.forEach(c -> qualityCases.add(new com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput(
+                true, c.inputData(), c.expectedOutput(), c.weight())));
+        hiddenCases.forEach(c -> qualityCases.add(new com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput(
+                false, c.inputData(), c.expectedOutput(), c.weight())));
+        var qualityReport = new com.assessment.platform.service.CodingAssessmentQualityService()
+                .validateTestCaseQuality(qualityCases, inputFormat, outputFormat, constraints);
+        if (!qualityReport.passed()) {
+            throw invalid(String.join(" ", qualityReport.errors()));
+        }
+        var spec = com.assessment.platform.service.CodingProblemSpecification.inferAndValidate(
+                title, prompt, inputFormat, outputFormat, constraints);
+        if (!spec.valid()) {
+            throw invalid(String.join(" ", spec.ambiguityErrors()));
+        }
+        var oracle = com.assessment.platform.service.CodingProblemOracleEngine.verifyProblem(
+                spec, title, prompt, outputFormat, qualityCases);
+        if (!oracle.passed()) {
+            throw invalid("Independent oracle verification failed: " + String.join(" ", oracle.errors()));
+        }
+
         return new AiProposalDtos.CodingProposalPayload(
                 title,
                 prompt,
@@ -659,6 +680,27 @@ public final class AiProposalValidator {
                 problem.publicTestCases(), "publicTestCases");
         List<AiProposalDtos.CodingTestCasePayload> hiddenCases = validateTestCases(
                 problem.hiddenTestCases(), "hiddenTestCases");
+
+        List<com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput> qualityCases = new ArrayList<>();
+        publicCases.forEach(c -> qualityCases.add(new com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput(
+                true, c.inputData(), c.expectedOutput(), c.weight())));
+        hiddenCases.forEach(c -> qualityCases.add(new com.assessment.platform.service.CodingAssessmentQualityService.TestCaseInput(
+                false, c.inputData(), c.expectedOutput(), c.weight())));
+        var qualityReport = new com.assessment.platform.service.CodingAssessmentQualityService()
+                .validateTestCaseQuality(qualityCases, inputFormat, outputFormat, constraints);
+        if (!qualityReport.passed()) {
+            throw invalid(String.join(" ", qualityReport.errors()));
+        }
+        var spec = com.assessment.platform.service.CodingProblemSpecification.inferAndValidate(
+                title, prompt, inputFormat, outputFormat, constraints);
+        if (!spec.valid()) {
+            throw invalid(String.join(" ", spec.ambiguityErrors()));
+        }
+        var oracle = com.assessment.platform.service.CodingProblemOracleEngine.verifyProblem(
+                spec, title, prompt, outputFormat, qualityCases);
+        if (!oracle.passed()) {
+            throw invalid("Independent oracle verification failed: " + String.join(" ", oracle.errors()));
+        }
 
         return new AiProposalDtos.RichCodingAssessmentPayload(
                 title,

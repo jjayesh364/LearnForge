@@ -26,10 +26,27 @@ public final class UserDtos {
             String email,
 
             @NotNull(message = "Role is required.")
-            UserRole role) {
+            UserRole role,
+
+            String registrationNumber,
+            String facultyIdentifier,
+            String department,
+            String programme,
+            String semester,
+            String sectionGroup,
+            String academicYear,
+            String designation) {
         public CreateUserRequest {
             name = name != null ? name.trim() : null;
             email = email != null ? email.trim() : null;
+            registrationNumber = registrationNumber != null ? registrationNumber.trim() : null;
+            facultyIdentifier = facultyIdentifier != null ? facultyIdentifier.trim() : null;
+            department = department != null ? department.trim() : null;
+            programme = programme != null ? programme.trim() : null;
+            semester = semester != null ? semester.trim() : null;
+            sectionGroup = sectionGroup != null ? sectionGroup.trim() : null;
+            academicYear = academicYear != null ? academicYear.trim() : null;
+            designation = designation != null ? designation.trim() : null;
         }
     }
 

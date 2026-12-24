@@ -796,6 +796,16 @@ public class AiCourseGenerationService {
         }
 
         AiProposalDtos.RichCodingAssessmentPayload coding = content.codingAssessment();
+        var spec = CodingProblemSpecification.inferAndValidate(
+                coding.title(), coding.promptMarkdown(), coding.inputFormat(), coding.outputFormat(), coding.constraints());
+        List<CodingAssessmentQualityService.TestCaseInput> rawCases = new ArrayList<>();
+        coding.publicTestCases().forEach(tc -> rawCases.add(new CodingAssessmentQualityService.TestCaseInput(
+                true, tc.inputData(), tc.expectedOutput(), tc.weight())));
+        coding.hiddenTestCases().forEach(tc -> rawCases.add(new CodingAssessmentQualityService.TestCaseInput(
+                false, tc.inputData(), tc.expectedOutput(), tc.weight())));
+        List<CodingAssessmentQualityService.TestCaseInput> verifiedCases = CodingProblemOracleEngine.deriveExpectedOutputsIfSupported(
+                spec, coding.title(), coding.promptMarkdown(), coding.outputFormat(), rawCases);
+
         UUID probId = aiStudioRepository.insertAiCodingProblem(
                 chapterId,
                 coding.title(),
@@ -812,13 +822,9 @@ public class AiCourseGenerationService {
                 adminUserId);
 
         int caseOrder = 1;
-        for (AiProposalDtos.CodingTestCasePayload tc : coding.publicTestCases()) {
+        for (CodingAssessmentQualityService.TestCaseInput tc : verifiedCases) {
             assessmentRepository.insertTestCase(
-                    UUID.randomUUID(), probId, caseOrder++, true, tc.inputData(), tc.expectedOutput(), tc.weight());
-        }
-        for (AiProposalDtos.CodingTestCasePayload tc : coding.hiddenTestCases()) {
-            assessmentRepository.insertTestCase(
-                    UUID.randomUUID(), probId, caseOrder++, false, tc.inputData(), tc.expectedOutput(), tc.weight());
+                    UUID.randomUUID(), probId, caseOrder++, tc.isPublic(), tc.inputData(), tc.expectedOutput(), tc.weight());
         }
 
         aiStudioRepository.insertAiAssessment(

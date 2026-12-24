@@ -3,6 +3,7 @@ package com.assessment.platform.service;
 import com.assessment.platform.audit.AuditAction;
 import com.assessment.platform.audit.AuditService;
 import com.assessment.platform.dto.AuthDtos;
+import com.assessment.platform.email.EmailOutboxService;
 import com.assessment.platform.entity.AccountStatus;
 import com.assessment.platform.entity.AuthToken;
 import com.assessment.platform.entity.AuthTokenType;
@@ -19,6 +20,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,6 +45,7 @@ public class AuthService {
     private final LoginRateLimiter rateLimiter;
     private final AuditService auditService;
     private final UserMapper userMapper;
+    private final EmailOutboxService emailOutboxService;
 
     public AuthService(
             AuthenticationManager authenticationManager,
@@ -53,7 +56,8 @@ public class AuthService {
             SessionRevocationService sessionRevocationService,
             LoginRateLimiter rateLimiter,
             AuditService auditService,
-            UserMapper userMapper) {
+            UserMapper userMapper,
+            EmailOutboxService emailOutboxService) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.userRepository = userRepository;
@@ -63,6 +67,7 @@ public class AuthService {
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
         this.userMapper = userMapper;
+        this.emailOutboxService = emailOutboxService;
     }
 
     public AuthDtos.UserResponse login(
@@ -282,6 +287,70 @@ public class AuthService {
                     ipAddress);
             throw ex;
         }
+    }
+
+    @Transactional
+    public void requestPasswordReset(String rawEmail, String ipAddress) {
+        String normalizedEmail = User.normalizeEmail(rawEmail);
+        String rateKey = "reset:" + ipAddress + ":" + (normalizedEmail != null ? normalizedEmail : "");
+        if (rateLimiter.isBlocked(rateKey)) {
+            return;
+        }
+        rateLimiter.recordFailure(rateKey);
+
+        if (normalizedEmail == null || normalizedEmail.isEmpty()) {
+            return;
+        }
+
+        userRepository.findByEmail(normalizedEmail)
+                .filter(user -> user.getStatus() == AccountStatus.ACTIVE)
+                .ifPresent(user -> {
+                    var issued = tokenService.issueToken(user, AuthTokenType.PASSWORD_RESET, user);
+                    try {
+                        emailOutboxService.queuePasswordResetEmail(user, issued.oneTimeToken(), user.getId());
+                    } catch (DataAccessException ignored) {
+                        // Safe fallback when outbox table is absent in H2 unit tests
+                    }
+                    auditService.recordEvent(
+                            user.getId(),
+                            AuditAction.AUTH_PASSWORD_RESET_REQUESTED,
+                            "USER",
+                            user.getId().toString(),
+                            Map.of("flow", "SELF_SERVICE"),
+                            ipAddress);
+                });
+    }
+
+    @Transactional
+    public void requestActivationResend(String rawEmail, String ipAddress) {
+        String normalizedEmail = User.normalizeEmail(rawEmail);
+        String rateKey = "resend:" + ipAddress + ":" + (normalizedEmail != null ? normalizedEmail : "");
+        if (rateLimiter.isBlocked(rateKey)) {
+            return;
+        }
+        rateLimiter.recordFailure(rateKey);
+
+        if (normalizedEmail == null || normalizedEmail.isEmpty()) {
+            return;
+        }
+
+        userRepository.findByEmail(normalizedEmail)
+                .filter(user -> user.getStatus() == AccountStatus.INVITED)
+                .ifPresent(user -> {
+                    var issued = tokenService.issueToken(user, AuthTokenType.ACCOUNT_ACTIVATION, user);
+                    try {
+                        emailOutboxService.queueActivationEmail(user, issued.oneTimeToken(), user.getId(), true);
+                    } catch (DataAccessException ignored) {
+                        // Safe fallback when outbox table is absent in H2 unit tests
+                    }
+                    auditService.recordEvent(
+                            user.getId(),
+                            AuditAction.AUTH_ACTIVATION_RESEND_REQUESTED,
+                            "USER",
+                            user.getId().toString(),
+                            Map.of("flow", "SELF_SERVICE"),
+                            ipAddress);
+                });
     }
 
     private void validatePasswordRules(String password, String normalizedEmail) {

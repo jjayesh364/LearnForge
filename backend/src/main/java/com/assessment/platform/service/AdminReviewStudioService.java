@@ -11,6 +11,7 @@ import com.assessment.platform.repository.AdminAssessmentJdbcRepository;
 import com.assessment.platform.repository.AdminCourseJdbcRepository;
 import com.assessment.platform.repository.AdminCurriculumJdbcRepository;
 import com.assessment.platform.repository.AiCourseStudioJdbcRepository;
+import com.assessment.platform.repository.CodingAssessmentRepairJdbcRepository;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +42,7 @@ public class AdminReviewStudioService {
     private final AiCourseGenerationService aiGenerationService;
     private final AdminCourseVersionService versionService;
     private final AuditService auditService;
+    private final CodingAssessmentRepairJdbcRepository repairRepository;
 
     public AdminReviewStudioService(
             AdminCourseJdbcRepository courseRepository,
@@ -50,6 +53,21 @@ public class AdminReviewStudioService {
             AiCourseGenerationService aiGenerationService,
             AdminCourseVersionService versionService,
             AuditService auditService) {
+        this(courseRepository, curriculumRepository, assessmentRepository, aiStudioRepository,
+                codingValidationService, aiGenerationService, versionService, auditService, null);
+    }
+
+    @Autowired
+    public AdminReviewStudioService(
+            AdminCourseJdbcRepository courseRepository,
+            AdminCurriculumJdbcRepository curriculumRepository,
+            AdminAssessmentJdbcRepository assessmentRepository,
+            AiCourseStudioJdbcRepository aiStudioRepository,
+            AdminCodingValidationService codingValidationService,
+            AiCourseGenerationService aiGenerationService,
+            AdminCourseVersionService versionService,
+            AuditService auditService,
+            CodingAssessmentRepairJdbcRepository repairRepository) {
         this.courseRepository = courseRepository;
         this.curriculumRepository = curriculumRepository;
         this.assessmentRepository = assessmentRepository;
@@ -58,6 +76,7 @@ public class AdminReviewStudioService {
         this.aiGenerationService = aiGenerationService;
         this.versionService = versionService;
         this.auditService = auditService;
+        this.repairRepository = repairRepository;
     }
 
     @Transactional
@@ -279,10 +298,10 @@ public class AdminReviewStudioService {
             AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = aiStudioRepository
                     .findReviewCodingProblem(existing.codingProblemId())
                     .orElseThrow();
-            if ("UNVALIDATED".equals(cp.validationStatus()) || "QUEUED".equals(cp.validationStatus()) || "INVALID".equals(cp.validationStatus())) {
-                throw new InvalidOperationException(
-                        "Coding assessment must pass isolated Java 21 execution-worker validation before approval.");
-            }
+            boolean stale = repairRepository != null
+                    && "VALID".equals(cp.validationStatus())
+                    && !repairRepository.isLatestValidationCurrent(existing.codingProblemId());
+            new CodingAssessmentQualityService().assertCanApproveOrPublish(cp, stale);
         }
         aiStudioRepository.updateAssessmentReview(
                 assessmentId,
@@ -292,6 +311,19 @@ public class AdminReviewStudioService {
                 request.reviewStatus(),
                 request.reviewNotes(),
                 adminUserId);
+        if ("APPROVED".equals(request.reviewStatus())
+                && "CODING".equals(existing.assessmentType())
+                && existing.codingProblemId() != null
+                && repairRepository != null
+                && repairRepository.approveActiveRevisionIfValid(existing.codingProblemId())) {
+            auditService.recordEvent(
+                    adminUserId,
+                    AuditAction.CODING_REPAIR_APPROVED,
+                    "CODING_PROBLEM",
+                    existing.codingProblemId().toString(),
+                    Map.of("assessmentId", assessmentId.toString()),
+                    ipAddress);
+        }
         auditService.recordEvent(
                 adminUserId,
                 AuditAction.COURSE_REVIEW_UPDATED,
@@ -377,8 +409,7 @@ public class AdminReviewStudioService {
                 .orElseThrow(() -> new ResourceNotFoundException("Coding problem not found."));
         requireDraftVersion(versionId);
 
-        AiProposalValidator.validateJava21SingleFileCode(request.starterCode(), "starterCode");
-        AiProposalValidator.validateJava21SingleFileCode(request.referenceSolutionCode(), "referenceSolutionCode");
+        new CodingAssessmentQualityService().validateCodingProblemPayload(request);
         String diff = DIFFICULTIES.contains(request.difficulty()) ? request.difficulty() : "MEDIUM";
 
         aiStudioRepository.saveFullCodingProblem(

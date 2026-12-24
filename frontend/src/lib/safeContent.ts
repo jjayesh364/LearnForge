@@ -40,10 +40,16 @@ export function formatStudentApiError(error: unknown, fallbackMessage: string): 
       return 'Your session has expired. Please sign in again.';
     }
     if (error.status === 403) {
-      return error.message || 'Access is restricted for this chapter or offering enrollment.';
+      return "You don't currently have permission to access this content.";
     }
     if (error.status === 409) {
-      return error.message || 'A coding submission is already in flight for this assessment.';
+      if (error.message && !/worker|execution|lease|idempoten/i.test(error.message)) {
+        return error.message;
+      }
+      return 'You already have a submission being checked. Please wait a moment and try again.';
+    }
+    if (/worker|docker|sandbox/i.test(error.message || '')) {
+      return 'Your submission could not be checked right now. Please try again shortly.';
     }
     if (error.fieldErrors) {
       const first = Object.values(error.fieldErrors)[0];
@@ -52,9 +58,38 @@ export function formatStudentApiError(error: unknown, fallbackMessage: string): 
     return error.message || fallbackMessage;
   }
   if (error instanceof Error && error.message) {
+    if (/worker|docker|sandbox/i.test(error.message)) {
+      return 'Your submission could not be checked right now. Please try again shortly.';
+    }
     return error.message;
   }
   return fallbackMessage;
+}
+
+export function formatStudentCodingStatus(status: string | null | undefined, passed?: boolean | null): string {
+  if (passed || status === 'PASSED') return 'Passed';
+  if (status === 'QUEUED') return 'Waiting to be checked';
+  if (status === 'COMPILING' || status === 'RUNNING') return 'Checking your submission';
+  if (status === 'CANCELLED') return 'Cancelled';
+  if (status === 'WRONG_ANSWER') return 'Incorrect output';
+  if (status === 'COMPILATION_ERROR') return 'Compilation error';
+  if (status === 'TIME_LIMIT_EXCEEDED') return 'Time limit exceeded';
+  if (status === 'RUNTIME_ERROR') return 'Runtime error';
+  if (status === 'FAILED') return 'Submission unsuccessful';
+  return 'Submitted';
+}
+
+export function formatStudentUnlockMessage(unlocked: boolean, reasonCode?: string | null): string {
+  if (unlocked) {
+    return 'This chapter is now unlocked and ready for you to start.';
+  }
+  if (reasonCode === 'MISSING_CODING_PASS') {
+    return 'Pass the coding assessment in the previous chapter to unlock this chapter.';
+  }
+  if (reasonCode === 'MISSING_QUIZ_PASS') {
+    return 'Pass the quiz in the previous chapter to unlock this chapter.';
+  }
+  return 'Pass both the quiz and coding assessment in the previous chapter to unlock this chapter.';
 }
 
 export function formatDateTime(iso: string | null | undefined): string {

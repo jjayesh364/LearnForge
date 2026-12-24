@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, UserPlus } from 'lucide-react';
+import { FileSpreadsheet, Search, UserPlus } from 'lucide-react';
 import { AccountStatusBadge, RoleBadge } from '../components/StatusBadge';
 import { Button, buttonClasses } from '../components/ui/Button';
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable';
@@ -87,10 +87,16 @@ export function UserManagementPage() {
         title="User Management"
         description="Manage administrator, faculty, and student accounts across the institution."
         actions={
-          <Link to="/admin/users/new" className={buttonClasses({ variant: 'primary' })}>
-            <UserPlus className="h-4 w-4" aria-hidden="true" />
-            Create User
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/admin/users/bulk-import" className={buttonClasses({ variant: 'outline' })}>
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              Bulk Import
+            </Link>
+            <Link to="/admin/users/new" className={buttonClasses({ variant: 'primary' })}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              Create User
+            </Link>
+          </div>
         }
       />
 

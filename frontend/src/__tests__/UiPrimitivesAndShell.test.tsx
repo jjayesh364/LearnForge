@@ -12,6 +12,7 @@ import { FacultyLandingPage } from '../pages/FacultyLandingPage';
 import { StudentLandingPage } from '../pages/StudentLandingPage';
 import { adminService } from '../services/adminService';
 import { authService } from '../services/authService';
+import { facultyControlPlaneService } from '../services/facultyControlPlaneService';
 import { studentLearningService } from '../services/studentLearningService';
 import { workspaceService } from '../services/workspaceService';
 import type { UserResponse } from '../types/api';
@@ -56,10 +57,19 @@ vi.mock('../services/studentLearningService', () => ({
   },
 }));
 
+vi.mock('../services/facultyControlPlaneService', () => ({
+  facultyControlPlaneService: {
+    listVisibleCourses: vi.fn(),
+    listOfferings: vi.fn(),
+    listMyEditPermissions: vi.fn(),
+  },
+}));
+
 const mockedAuthService = vi.mocked(authService);
 const mockedAdminService = vi.mocked(adminService);
 const mockedWorkspaceService = vi.mocked(workspaceService);
 const mockedStudentLearningService = vi.mocked(studentLearningService);
+const mockedFacultyControlPlaneService = vi.mocked(facultyControlPlaneService);
 
 function makeUser(overrides: Partial<UserResponse> = {}): UserResponse {
   return {
@@ -224,46 +234,48 @@ describe('Stage 3.2 UI Primitives & Application Shell', () => {
     expect(await screen.findByText('Signed Out Screen')).toBeInTheDocument();
   });
 
-  it('renders Student workspace using Phase 1 overview data and connected offering state', async () => {
+  it('renders Student dashboard with student-friendly copy and empty course state', async () => {
     mockedAuthService.getCurrentUser.mockResolvedValueOnce(
       makeUser({ name: 'Ada Student', email: 'ada@university.edu', role: 'STUDENT' }),
     );
     mockedWorkspaceService.getStudentOverview.mockResolvedValueOnce({
       role: 'STUDENT',
-      message: 'Student workspace authorized. Course and assessment tools arrive in Phase 2.',
-      phaseStatus: 'PHASE_1_FOUNDATION_READY',
+      message: 'Student workspace authorized.',
+      phaseStatus: 'ACTIVE',
     });
     mockedStudentLearningService.listOfferings.mockResolvedValueOnce([]);
 
     renderShellRoute('/student');
 
     expect(
-      await screen.findByText('Student workspace authorized. Course and assessment tools arrive in Phase 2.'),
+      await screen.findByRole('heading', { name: 'My Learning Dashboard' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Verified Server Role: STUDENT/i)).toBeInTheDocument();
-    expect(await screen.findByText('No course offerings assigned yet')).toBeInTheDocument();
+    expect(screen.queryByText(/Verified Server Role/i)).not.toBeInTheDocument();
+    expect(await screen.findByText('No courses yet')).toBeInTheDocument();
   });
 
-  it('renders honest Faculty workspace modules and planned authoring flows', async () => {
+  it('renders live Faculty workspace modules without Phase 1 placeholders', async () => {
     mockedAuthService.getCurrentUser.mockResolvedValueOnce(
       makeUser({ name: 'Dr. Ada Faculty', email: 'faculty@university.edu', role: 'FACULTY' }),
     );
     mockedWorkspaceService.getFacultyOverview.mockResolvedValueOnce({
       role: 'FACULTY',
-      message: 'Faculty workspace authorized. Course authoring and review tools arrive in Phase 2.',
-      phaseStatus: 'PHASE_1_FOUNDATION_READY',
+      message: 'Faculty workspace connected to live offering and assessment services.',
+      phaseStatus: 'ACTIVE',
     });
+    mockedFacultyControlPlaneService.listVisibleCourses.mockResolvedValueOnce([]);
+    mockedFacultyControlPlaneService.listOfferings.mockResolvedValueOnce([]);
+    mockedFacultyControlPlaneService.listMyEditPermissions.mockResolvedValueOnce([]);
 
     renderShellRoute('/faculty');
 
     expect(
-      await screen.findByText('Faculty workspace authorized. Course authoring and review tools arrive in Phase 2.'),
+      await screen.findByText('Faculty workspace connected to live offering and assessment services.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Verified Server Role: FACULTY/i)).toBeInTheDocument();
-    expect(screen.getByText('Course & Chapter Authoring Not Yet Connected')).toBeInTheDocument();
-    expect(screen.getByText('Quiz & Java Assessment Review Unavailable')).toBeInTheDocument();
-    expect(screen.getByText('1. Manual Course Authoring')).toBeInTheDocument();
-    expect(screen.getByText('2. Bulk Excel Import')).toBeInTheDocument();
-    expect(screen.getByText('3. AI Syllabus Drafts (Review Required)')).toBeInTheDocument();
+    expect(screen.getByText('My Courses & Offerings')).toBeInTheDocument();
+    expect(screen.getByText('Published Master Courses')).toBeInTheDocument();
+    expect(screen.queryByText('Course & Chapter Authoring Not Yet Connected')).not.toBeInTheDocument();
+    expect(screen.queryByText('Quiz & Java Assessment Review Unavailable')).not.toBeInTheDocument();
   });
 });

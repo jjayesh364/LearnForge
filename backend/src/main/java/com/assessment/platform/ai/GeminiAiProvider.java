@@ -293,6 +293,7 @@ public class GeminiAiProvider implements AiProvider {
                    - referenceSolutionCode MUST also declare `public class Main` with `public static void main(String[] args)`, NO package declaration, compile cleanly with Java 21, declare every constructor and method signature specified in `promptMarkdown` and `starterCode`, and pass EVERY publicTestCase and hiddenTestCase deterministically.
                    - Write promptMarkdown, inputFormat, outputFormat, and constraints in clean plain text (NEVER raw LaTeX `$...$` delimiters like `$N$` or unresolved `<placeholder_name>` tokens; describe formatting in clear prose).
                    - Include at least 2 publicTestCases and at least 2 hiddenTestCases (including edge cases), with exact stdin/stdout values matching `Main.main` output in both starterCode and referenceSolutionCode.
+                   - Trace `referenceSolutionCode` step-by-step on every single test case input before writing `expectedOutput`: verify exact line counts, query/parameter lines (never confuse graph `start target` or trailing query lines with edge lines), disconnected/empty/boundary inputs, and exact stdout characters.
                 Return ONLY valid JSON matching:
                 {
                   "lessons": [

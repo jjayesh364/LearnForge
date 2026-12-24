@@ -25,7 +25,12 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState, LoadingState } from '../components/ui/LoadingState';
 import { StatusPill } from '../components/ui/StatusPill';
 import { Tabs, type TabItem } from '../components/ui/Tabs';
-import { formatDateTime, formatStudentApiError, isSafeHttpUrl } from '../lib/safeContent';
+import {
+  formatDateTime,
+  formatStudentApiError,
+  formatStudentUnlockMessage,
+  isSafeHttpUrl,
+} from '../lib/safeContent';
 import { studentLearningService } from '../services/studentLearningService';
 import type {
   StudentAssessmentSummaryResponse,
@@ -224,7 +229,7 @@ export function StudentCourseWorkspacePage() {
                 <EmptyState
                   icon={<BookOpen className="h-5 w-5" />}
                   title="No lessons published for this chapter"
-                  description="Check the Quiz and Java 21 Coding Lab tabs to complete chapter requirements."
+                  description="Check the Quiz and Coding Assessment tabs to complete chapter requirements."
                 />
               ) : (
                 chapterDetail.lessons.map((lesson) => (
@@ -275,8 +280,8 @@ export function StudentCourseWorkspacePage() {
                                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                       </a>
                                     ) : (
-                                      <p className="mt-2 font-mono text-[11px] text-terracotta">
-                                        Blocked unsafe material URL scheme.
+                                      <p className="mt-2 text-[11px] text-terracotta">
+                                        This link could not be opened because its web address is invalid.
                                       </p>
                                     )
                                   ) : null}
@@ -333,7 +338,7 @@ export function StudentCourseWorkspacePage() {
         },
         {
           id: 'coding',
-          label: 'Java 21 Coding Lab',
+          label: 'Coding Assessment',
           badge: String(chapterDetail.codingAssessments.length),
           content:
             chapterDetail.codingAssessments.length === 0 ? (
@@ -385,9 +390,8 @@ export function StudentCourseWorkspacePage() {
       <section className="rounded-panel border border-sand-line bg-sand p-6 sm:p-8">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <p className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-charcoal-muted">
-              {offering.courseCode ?? 'COURSE'} · {offering.academicTerm}
-              {offering.versionNumber ? ` · v${offering.versionNumber}` : ''}
+            <p className="text-xs font-semibold text-charcoal-muted">
+              {offering.courseCode ?? 'Course'} · {offering.academicTerm}
             </p>
             <h1 className="mt-1.5 font-display text-2xl font-bold tracking-[-0.025em] text-charcoal sm:text-3xl">
               {offering.courseTitle ?? offering.offeringTitle}
@@ -396,12 +400,8 @@ export function StudentCourseWorkspacePage() {
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <StatusPill
-                label={`Offering: ${offering.offeringStatus}`}
-                tone={offering.offeringStatus === 'ACTIVE' ? 'success' : 'neutral'}
-              />
-              <StatusPill
-                label={`Enrollment: ${offering.enrollmentStatus}`}
-                tone={offering.enrollmentStatus === 'ACTIVE' ? 'lavender' : 'danger'}
+                label={offering.accessibleForLearning ? 'Active Course' : 'Past Course (Read-Only)'}
+                tone={offering.accessibleForLearning ? 'success' : 'neutral'}
               />
               {offering.nextDeadlineAt ? (
                 <StatusPill
@@ -414,8 +414,8 @@ export function StudentCourseWorkspacePage() {
 
           <div className="w-full max-w-xs rounded-control border border-sand-strong bg-cream p-4">
             <div className="flex items-center justify-between text-xs font-semibold text-charcoal">
-              <span>Dual-Gate Completion</span>
-              <span className="font-mono">
+              <span>Course Progress</span>
+              <span>
                 {workspace.completedChapters} / {workspace.totalChapters} Chapters ({progressPct}%)
               </span>
             </div>
@@ -426,7 +426,7 @@ export function StudentCourseWorkspacePage() {
               />
             </div>
             <p className="mt-2 text-[11px] text-charcoal-muted">
-              {offering.unlockedChapters} of {workspace.totalChapters} chapters currently unlocked.
+              {offering.unlockedChapters} of {workspace.totalChapters} chapters available.
             </p>
           </div>
         </div>
@@ -435,7 +435,7 @@ export function StudentCourseWorkspacePage() {
       {!offering.accessibleForLearning ? (
         <AlertBanner
           variant="info"
-          message={`This offering is in read-only historical review mode (offering ${offering.offeringStatus}, enrollment ${offering.enrollmentStatus}). New submissions are disabled, while your historical quiz attempts, Admin adjustments, and own submitted Java source code remain accessible.`}
+          message="This course has ended and is now in read-only mode. You can still review your past quiz results and submitted code."
         />
       ) : null}
 
@@ -443,13 +443,13 @@ export function StudentCourseWorkspacePage() {
       {unlockNotice ? (
         <AlertBanner
           variant={unlockNotice.unlocked ? 'success' : 'info'}
-          message={`Chapter unlock recheck: ${unlockNotice.reasonCode}${unlockNotice.unlockedAt ? ` (${formatDateTime(unlockNotice.unlockedAt)})` : ''}.`}
+          message={formatStudentUnlockMessage(unlockNotice.unlocked, unlockNotice.reasonCode)}
         />
       ) : null}
 
       {/* Chapter Progression Stepper */}
       <nav aria-label="Chapter progression" className="space-y-2">
-        <h2 className="font-display text-lg font-bold text-charcoal">Chapter Progression &amp; Gates</h2>
+        <h2 className="font-display text-lg font-bold text-charcoal">Chapters</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {chapters.map((ch) => {
             const selected = selectedChapter?.chapterId === ch.chapterId;
@@ -470,11 +470,11 @@ export function StudentCourseWorkspacePage() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-charcoal-subtle">
-                      CH. {String(ch.chapterOrder).padStart(2, '0')}
+                    <span className="text-[11px] font-semibold text-charcoal-subtle">
+                      Chapter {ch.chapterOrder}
                     </span>
                     <StatusPill
-                      label={gate.completed ? 'Completed' : ch.unlocked ? 'Unlocked' : 'Locked'}
+                      label={gate.completed ? 'Completed' : ch.unlocked ? 'Available' : 'Locked'}
                       tone={gate.completed ? 'success' : ch.unlocked ? 'lavender' : 'neutral'}
                       icon={
                         gate.completed ? (
@@ -521,7 +521,7 @@ export function StudentCourseWorkspacePage() {
                     </div>
                   ) : (
                     <p className="text-charcoal-muted">
-                      Requires Quiz &amp; Coding pass on Ch. {ch.chapterOrder - 1}
+                      Pass the quiz and coding assessment in Chapter {ch.chapterOrder - 1} to unlock.
                     </p>
                   )}
 
@@ -553,18 +553,16 @@ export function StudentCourseWorkspacePage() {
                     Chapter {selectedChapter.chapterOrder}: {selectedChapter.title} is Locked
                   </CardTitle>
                 </div>
-                <StatusPill label="Dual-Gate Enforced" tone="mustard" />
+                <StatusPill label="Locked" tone="mustard" />
               </div>
               <CardDescription>
-                Chapter lessons, quiz questions, and Java 21 coding problems remain protected by server-side access
-                control until you pass both required assessments in Chapter {selectedChapter.chapterOrder - 1} on the
-                current offering version.
+                Pass both the quiz and coding assessment in Chapter {selectedChapter.chapterOrder - 1} to unlock
+                this chapter&apos;s lessons and assessments.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-charcoal-muted">
-                Already completed both Chapter {selectedChapter.chapterOrder - 1} requirements or received an Admin
-                score adjustment? Recheck unlock eligibility with the server.
+                Already completed Chapter {selectedChapter.chapterOrder - 1}? Check if this chapter is ready to unlock.
               </p>
               {offering.accessibleForLearning ? (
                 <Button
@@ -574,7 +572,7 @@ export function StudentCourseWorkspacePage() {
                   onClick={() => recheckUnlockMutation.mutate(selectedChapter.chapterId)}
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{recheckUnlockMutation.isPending ? 'Checking...' : 'Recheck Chapter Unlock'}</span>
+                  <span>{recheckUnlockMutation.isPending ? 'Checking...' : 'Check Chapter Access'}</span>
                 </Button>
               ) : null}
             </CardContent>
@@ -587,11 +585,11 @@ export function StudentCourseWorkspacePage() {
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 text-charcoal-subtle" aria-hidden="true" />
                   <CardTitle>
-                    Historical Assessment Records · Chapter {selectedChapter.chapterOrder}: {selectedChapter.title}
+                    Past Assessment Records · Chapter {selectedChapter.chapterOrder}: {selectedChapter.title}
                   </CardTitle>
                 </div>
                 <CardDescription>
-                  View your preserved quiz attempts, Admin score adjustments, and previously submitted Java source code.
+                  View your saved quiz attempts, score updates, and previously submitted code.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -638,8 +636,8 @@ export function StudentCourseWorkspacePage() {
             <Card className="bg-sand-soft">
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
                 <div>
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">
-                    Chapter {chapterDetail.chapterOrder} Dual-Gate Status
+                  <p className="text-xs font-medium text-charcoal-subtle">
+                    Chapter {chapterDetail.chapterOrder} Progress
                   </p>
                   <h2 className="font-display text-lg font-bold text-charcoal">{chapterDetail.title}</h2>
                   {chapterDetail.summary ? (
@@ -653,7 +651,7 @@ export function StudentCourseWorkspacePage() {
                     return (
                       <>
                         <StatusPill
-                          label={`Gate 1 Quiz: ${g.quizPassedCount}/${g.quizRequiredCount} Passed`}
+                          label={`Quiz: ${g.quizPassedCount}/${g.quizRequiredCount} Passed`}
                           tone={
                             g.quizRequiredCount > 0 && g.quizPassedCount === g.quizRequiredCount
                               ? 'success'
@@ -661,7 +659,7 @@ export function StudentCourseWorkspacePage() {
                           }
                         />
                         <StatusPill
-                          label={`Gate 2 Coding: ${g.codingPassedCount}/${g.codingRequiredCount} Passed`}
+                          label={`Coding: ${g.codingPassedCount}/${g.codingRequiredCount} Passed`}
                           tone={
                             g.codingRequiredCount > 0 && g.codingPassedCount === g.codingRequiredCount
                               ? 'success'
@@ -679,7 +677,7 @@ export function StudentCourseWorkspacePage() {
                       onClick={() => recheckUnlockMutation.mutate(nextChapter.chapterId)}
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Recheck Ch. {nextChapter.chapterOrder} Unlock</span>
+                      <span>Check Chapter {nextChapter.chapterOrder} Access</span>
                     </Button>
                   ) : null}
                 </div>

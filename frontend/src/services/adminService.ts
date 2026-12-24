@@ -1,13 +1,19 @@
-import { apiRequest } from '../api/client';
+import { apiRequest, apiUpload } from '../api/client';
 import type {
   AccountLockResponse,
   AccountStatus,
   AdminDashboardResponse,
   AuditLogResponse,
+  BulkImportDetailResponse,
+  BulkImportExecuteRequest,
+  BulkImportJobResponse,
+  BulkImportPreviewResponse,
   CreateUserResponse,
+  EmailOutboxSummaryResponse,
   IssuedTokenResponse,
   LockStatus,
   PagedResponse,
+  PendingActivationItem,
   UserDetailResponse,
   UserResponse,
   UserRole,
@@ -17,6 +23,14 @@ export interface CreateUserPayload {
   name: string;
   email: string;
   role: UserRole;
+  registrationNumber?: string;
+  facultyIdentifier?: string;
+  department?: string;
+  programme?: string;
+  semester?: string;
+  sectionGroup?: string;
+  academicYear?: string;
+  designation?: string;
 }
 
 export interface ListUsersParams {
@@ -97,5 +111,70 @@ export const adminService = {
     qs.set('page', String(params.page ?? 0));
     qs.set('size', String(params.size ?? 25));
     return apiRequest<PagedResponse<AuditLogResponse>>(`/api/v1/admin/audit-logs?${qs.toString()}`);
+  },
+
+  // Bulk Excel Import
+  getBulkTemplateUrl(role: 'STUDENT' | 'FACULTY'): string {
+    return `/api/v1/admin/bulk-imports/templates/${role.toLowerCase()}`;
+  },
+
+  previewBulkImport(targetRole: 'STUDENT' | 'FACULTY', file: File): Promise<BulkImportPreviewResponse> {
+    const formData = new FormData();
+    formData.append('targetRole', targetRole);
+    formData.append('file', file);
+    return apiUpload<BulkImportPreviewResponse>('/api/v1/admin/bulk-imports/preview', formData);
+  },
+
+  executeBulkImport(payload: BulkImportExecuteRequest): Promise<BulkImportDetailResponse> {
+    return apiRequest<BulkImportDetailResponse>('/api/v1/admin/bulk-imports/execute', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  listBulkImports(limit = 25): Promise<BulkImportJobResponse[]> {
+    return apiRequest<BulkImportJobResponse[]>(`/api/v1/admin/bulk-imports?limit=${limit}`);
+  },
+
+  getBulkImportDetail(importId: string): Promise<BulkImportDetailResponse> {
+    return apiRequest<BulkImportDetailResponse>(
+      `/api/v1/admin/bulk-imports/${encodeURIComponent(importId)}`,
+    );
+  },
+
+  retryBulkImport(importId: string): Promise<BulkImportDetailResponse> {
+    return apiRequest<BulkImportDetailResponse>(
+      `/api/v1/admin/bulk-imports/${encodeURIComponent(importId)}/retry`,
+      { method: 'POST' },
+    );
+  },
+
+  getBulkErrorReportUrl(importId: string): string {
+    return `/api/v1/admin/bulk-imports/${encodeURIComponent(importId)}/error-report`;
+  },
+
+  // Email Outbox & Pending Activations
+  listPendingActivations(page = 0, size = 50): Promise<PendingActivationItem[]> {
+    return apiRequest<PendingActivationItem[]>(
+      `/api/v1/admin/emails/pending-activations?page=${page}&size=${size}`,
+    );
+  },
+
+  resendPendingActivation(userId: string): Promise<{ message: string; expiresAt: string }> {
+    return apiRequest<{ message: string; expiresAt: string }>(
+      `/api/v1/admin/emails/pending-activations/${encodeURIComponent(userId)}/resend`,
+      { method: 'POST' },
+    );
+  },
+
+  listEmailOutbox(limit = 50): Promise<EmailOutboxSummaryResponse[]> {
+    return apiRequest<EmailOutboxSummaryResponse[]>(`/api/v1/admin/emails/outbox?limit=${limit}`);
+  },
+
+  retryEmailOutbox(outboxId: string): Promise<EmailOutboxSummaryResponse> {
+    return apiRequest<EmailOutboxSummaryResponse>(
+      `/api/v1/admin/emails/outbox/${encodeURIComponent(outboxId)}/retry`,
+      { method: 'POST' },
+    );
   },
 };

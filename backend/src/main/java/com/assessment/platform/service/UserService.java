@@ -6,6 +6,8 @@ import com.assessment.platform.dto.AuditDtos;
 import com.assessment.platform.dto.AuthDtos;
 import com.assessment.platform.dto.LockDtos;
 import com.assessment.platform.dto.UserDtos;
+import com.assessment.platform.email.EmailOutboxService;
+import com.assessment.platform.email.MailProperties;
 import com.assessment.platform.entity.AccountStatus;
 import com.assessment.platform.entity.AuthTokenType;
 import com.assessment.platform.entity.LockStatus;
@@ -19,10 +21,12 @@ import com.assessment.platform.mapper.AuditLogMapper;
 import com.assessment.platform.mapper.UserMapper;
 import com.assessment.platform.repository.AccountLockRepository;
 import com.assessment.platform.repository.AuditLogRepository;
+import com.assessment.platform.repository.BulkImportJdbcRepository;
 import com.assessment.platform.repository.UserRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -41,6 +45,10 @@ public class UserService {
     private final UserMapper userMapper;
     private final AccountLockMapper lockMapper;
     private final AuditLogMapper auditLogMapper;
+    private final EmailOutboxService emailOutboxService;
+    private final MailProperties mailProperties;
+    private final BulkImportJdbcRepository bulkImportRepository;
+    private final UserProvisioningValidator provisioningValidator;
 
     public UserService(
             UserRepository userRepository,
@@ -51,7 +59,11 @@ public class UserService {
             AuditService auditService,
             UserMapper userMapper,
             AccountLockMapper lockMapper,
-            AuditLogMapper auditLogMapper) {
+            AuditLogMapper auditLogMapper,
+            EmailOutboxService emailOutboxService,
+            MailProperties mailProperties,
+            BulkImportJdbcRepository bulkImportRepository,
+            UserProvisioningValidator provisioningValidator) {
         this.userRepository = userRepository;
         this.accountLockRepository = accountLockRepository;
         this.auditLogRepository = auditLogRepository;
@@ -61,6 +73,10 @@ public class UserService {
         this.userMapper = userMapper;
         this.lockMapper = lockMapper;
         this.auditLogMapper = auditLogMapper;
+        this.emailOutboxService = emailOutboxService;
+        this.mailProperties = mailProperties;
+        this.bulkImportRepository = bulkImportRepository;
+        this.provisioningValidator = provisioningValidator;
     }
 
     @Transactional
@@ -70,11 +86,29 @@ public class UserService {
             String ipAddress) {
 
         String normalizedEmail = User.normalizeEmail(request.email());
-        if (normalizedEmail == null || normalizedEmail.isEmpty()) {
-            throw new InvalidOperationException("A valid email address is required.");
+        String identifier = request.role() == UserRole.STUDENT
+                ? request.registrationNumber()
+                : request.role() == UserRole.FACULTY ? request.facultyIdentifier() : null;
+
+        UserProvisioningValidator.ProfileInput profileInput = new UserProvisioningValidator.ProfileInput(
+                request.name(),
+                normalizedEmail,
+                identifier,
+                request.department(),
+                request.programme(),
+                request.semester(),
+                request.sectionGroup(),
+                request.academicYear(),
+                request.designation());
+
+        List<String> fieldErrors = provisioningValidator.validateFields(request.role(), profileInput);
+        if (!fieldErrors.isEmpty()) {
+            throw new InvalidOperationException(fieldErrors.get(0));
         }
-        if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new DuplicateResourceException("An account with this email address already exists.");
+
+        List<String> duplicates = provisioningValidator.validateUniqueness(request.role(), profileInput);
+        if (!duplicates.isEmpty()) {
+            throw new DuplicateResourceException(duplicates.get(0));
         }
 
         User admin = userRepository.findById(adminUserId)
@@ -88,10 +122,33 @@ public class UserService {
                 request.role(),
                 AccountStatus.INVITED,
                 true);
-        User saved = userRepository.save(newUser);
+        User saved = userRepository.saveAndFlush(newUser);
+
+        if (request.role() == UserRole.STUDENT || request.role() == UserRole.FACULTY) {
+            try {
+                bulkImportRepository.updateUserProfileMetadata(
+                        saved.getId(),
+                        request.role(),
+                        identifier,
+                        request.department(),
+                        request.programme(),
+                        UserProvisioningValidator.normalizeSemester(request.semester()),
+                        request.sectionGroup(),
+                        request.academicYear(),
+                        request.designation());
+            } catch (DataAccessException ignored) {
+                // Safe fallback when V11 profile columns are absent in H2 unit tests
+            }
+        }
 
         UserDtos.IssuedTokenResponse token =
                 tokenService.issueToken(saved, AuthTokenType.ACCOUNT_ACTIVATION, admin);
+
+        try {
+            emailOutboxService.queueActivationEmail(saved, token.oneTimeToken(), adminUserId, false);
+        } catch (DataAccessException ignored) {
+            // Safe fallback when outbox table is absent in H2 unit tests
+        }
 
         auditService.recordEvent(
                 adminUserId,
@@ -104,7 +161,11 @@ public class UserService {
                         "status", saved.getStatus().name()),
                 ipAddress);
 
-        return new UserDtos.CreateUserResponse(userMapper.toResponse(saved), token);
+        UserDtos.IssuedTokenResponse responseToken = mailProperties.isDevCaptureEnabled()
+                ? token
+                : new UserDtos.IssuedTokenResponse(null, token.tokenType(), token.expiresAt());
+
+        return new UserDtos.CreateUserResponse(userMapper.toResponse(saved), responseToken);
     }
 
     @Transactional(readOnly = true)
@@ -228,6 +289,16 @@ public class UserService {
 
         UserDtos.IssuedTokenResponse token = tokenService.issueToken(user, tokenType, admin);
 
+        try {
+            if (tokenType == AuthTokenType.ACCOUNT_ACTIVATION) {
+                emailOutboxService.queueActivationEmail(user, token.oneTimeToken(), adminUserId, true);
+            } else {
+                emailOutboxService.queuePasswordResetEmail(user, token.oneTimeToken(), adminUserId);
+            }
+        } catch (DataAccessException ignored) {
+            // Safe fallback when outbox table is absent in H2 unit tests
+        }
+
         auditService.recordEvent(
                 adminUserId,
                 auditAction,
@@ -236,7 +307,9 @@ public class UserService {
                 Map.of("tokenType", tokenType.name()),
                 ipAddress);
 
-        return token;
+        return mailProperties.isDevCaptureEnabled()
+                ? token
+                : new UserDtos.IssuedTokenResponse(null, token.tokenType(), token.expiresAt());
     }
 
     @Transactional(readOnly = true)

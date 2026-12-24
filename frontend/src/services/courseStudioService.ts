@@ -725,6 +725,12 @@ export const courseStudioService = {
     return apiRequest<CodingValidationStatusResponse>(`/api/v1/admin/coding-problems/${problemId}/validation`);
   },
 
+  async getPendingCodingRepairProposal(problemId: string): Promise<CodingRepairProposalDto | null> {
+    const res = await apiRequest<CodingRepairProposalDto | undefined>(
+      `/api/v1/admin/coding-problems/${problemId}/repair-proposals/pending`,
+    );
+    return res ?? null;
+  },
   async generateCodingRepairProposal(problemId: string, correctionScope: CodingRepairScope, instruction?: string): Promise<CodingRepairProposalDto> {
     return apiRequest<CodingRepairProposalDto>(`/api/v1/admin/coding-problems/${problemId}/repair-proposals/ai`, { method: 'POST', body: { correctionScope, instruction } });
   },
@@ -733,6 +739,19 @@ export const courseStudioService = {
   },
   async acceptCodingRepairProposal(proposalId: string, expectedUpdatedAt: string): Promise<ReviewStudioCodingProblemDto> {
     return apiRequest<ReviewStudioCodingProblemDto>(`/api/v1/admin/coding-repair-proposals/${proposalId}/accept`, { method: 'POST', body: { expectedUpdatedAt } });
+  },
+  async refreshCodingRepairProposal(proposalId: string): Promise<CodingRepairProposalDto> {
+    return apiRequest<CodingRepairProposalDto>(`/api/v1/admin/coding-repair-proposals/${proposalId}/refresh`, { method: 'POST' });
+  },
+  async rebaseCodingRepairProposal(
+    proposalId: string,
+    expectedUpdatedAt: string,
+    conflictResolutions?: Record<string, 'CURRENT' | 'PROPOSED'>,
+  ): Promise<CodingRepairProposalDto> {
+    return apiRequest<CodingRepairProposalDto>(`/api/v1/admin/coding-repair-proposals/${proposalId}/rebase`, {
+      method: 'POST',
+      body: { expectedUpdatedAt, conflictResolutions },
+    });
   },
   async rejectCodingRepairProposal(proposalId: string): Promise<void> {
     return apiRequest<void>(`/api/v1/admin/coding-repair-proposals/${proposalId}/reject`, { method: 'POST' });

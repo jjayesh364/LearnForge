@@ -4,9 +4,12 @@ import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Menu,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -74,7 +77,9 @@ export function AdminCourseReviewStudioPage() {
   const queryClient = useQueryClient();
 
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [chapterDrawerOpen, setChapterDrawerOpen] = useState(false);
+  const [pendingChapterId, setPendingChapterId] = useState<string | null>(null);
+  const [reviewActionsOpen, setReviewActionsOpen] = useState(true);
   const [chapterDraftsById, setChapterDraftsById] = useState<Record<string, ChapterDraftEdit>>({});
   const [regenFeedback, setRegenFeedback] = useState('');
   const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
@@ -110,10 +115,33 @@ export function AdminCourseReviewStudioPage() {
     return chapters[0] ?? null;
   }, [chapters, selectedChapterId]);
 
+  const activeChapterIndex = useMemo(
+    () => (activeChapter ? chapters.findIndex((c) => c.id === activeChapter.id) : -1),
+    [chapters, activeChapter],
+  );
+  const previousChapter = activeChapterIndex > 0 ? chapters[activeChapterIndex - 1] : null;
+  const nextChapter =
+    activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1
+      ? chapters[activeChapterIndex + 1]
+      : null;
+
   const activeDraft: ChapterDraftEdit | null = useMemo(() => {
     if (!activeChapter) return null;
     return chapterDraftsById[activeChapter.id] ?? toDraftEdit(activeChapter);
   }, [activeChapter, chapterDraftsById]);
+
+  const navigateToChapter = (targetChapterId: string) => {
+    if (!targetChapterId || targetChapterId === activeChapter?.id) {
+      setChapterDrawerOpen(false);
+      return;
+    }
+    setChapterDrawerOpen(false);
+    if (activeDraft?.dirty) {
+      setPendingChapterId(targetChapterId);
+      return;
+    }
+    setSelectedChapterId(targetChapterId);
+  };
 
   const updateActiveDraft = (patch: Partial<ChapterDraftEdit>) => {
     if (!activeChapter || !activeDraft) return;
@@ -283,10 +311,7 @@ export function AdminCourseReviewStudioPage() {
             <li key={ch.id}>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedChapterId(ch.id);
-                  setMobileNavOpen(false);
-                }}
+                onClick={() => navigateToChapter(ch.id)}
                 className={`w-full rounded-control border px-3 py-2.5 text-left transition ${
                   isSelected
                     ? 'border-charcoal bg-mustard-tint text-charcoal shadow-editorial-sm'
@@ -322,10 +347,9 @@ export function AdminCourseReviewStudioPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="lg:hidden"
-              onClick={() => setMobileNavOpen(true)}
+              onClick={() => setChapterDrawerOpen(true)}
             >
-              <Menu className="h-4 w-4" aria-hidden="true" />
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
               Chapters ({chapters.length})
             </Button>
             <Link
@@ -442,39 +466,87 @@ export function AdminCourseReviewStudioPage() {
         </Card>
       </section>
 
-      {/* Responsive 3-Part Chapter Review Workspace */}
+      {/* Spacious Full-Width Vertical Chapter Review Workspace */}
       {!activeChapter || !activeDraft ? (
         <AlertBanner variant="error" message="No chapters exist in this draft version." />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* LEFT SIDEBAR: Desktop Chapter Navigation */}
-          <aside className="hidden lg:col-span-3 lg:block">
-            <div className="sticky top-4 rounded-panel border border-sand-line bg-sand-soft p-4">
-              {sidebarList}
-            </div>
-          </aside>
-
-          {/* CENTER AREA: Chapter Header + Sections 1–4 */}
-          <main className="space-y-6 lg:col-span-6">
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+        <div className="w-full min-w-0 space-y-6">
+          {/* 1. Course & Chapter Header */}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <p className="font-mono text-xs font-bold uppercase text-lavender-deep">
                       Chapter {activeChapter.chapterOrder} of {chapters.length}
                     </p>
-                    <CardTitle className="mt-0.5">{activeDraft.title}</CardTitle>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setChapterDrawerOpen(true)}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      Switch Chapter
+                    </Button>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {activeDraft.dirty ? <StatusPill label="Unsaved Header Edits" tone="mustard" /> : null}
-                    <StatusPill
-                      label={statusMeta(activeChapter.reviewStatus).label}
-                      tone={statusMeta(activeChapter.reviewStatus).tone}
-                    />
-                  </div>
+                  <CardTitle className="mt-1">{activeDraft.title}</CardTitle>
                 </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeDraft.dirty ? <StatusPill label="Unsaved Header Edits" tone="mustard" /> : null}
+                  <StatusPill
+                    label={statusMeta(activeChapter.reviewStatus).label}
+                    tone={statusMeta(activeChapter.reviewStatus).tone}
+                    withDot
+                  />
+                  {activeChapter.estimatedLearningMinutes ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-charcoal-muted">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      {activeChapter.estimatedLearningMinutes}m
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </CardHeader>
+
+            {/* Compact Full-Width Previous / Next Chapter Navigation Bar */}
+            <nav
+              aria-label="Chapter sequence navigation"
+              className="flex flex-col gap-2 border-y border-sand-line bg-sand-soft/60 px-6 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!previousChapter}
+                onClick={() => previousChapter && navigateToChapter(previousChapter.id)}
+                className="min-w-0 justify-start sm:max-w-[48%]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {previousChapter
+                    ? `Previous: Chapter ${previousChapter.chapterOrder} — ${previousChapter.title}`
+                    : 'Previous Chapter'}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="mustard"
+                size="sm"
+                disabled={!nextChapter}
+                onClick={() => nextChapter && navigateToChapter(nextChapter.id)}
+                className="min-w-0 justify-end sm:max-w-[48%]"
+              >
+                <span className="truncate">
+                  {nextChapter
+                    ? `Next: Chapter ${nextChapter.chapterOrder} — ${nextChapter.title}`
+                    : 'Next Chapter'}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </Button>
+            </nav>
+
+            <CardContent className="space-y-3 pt-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label
@@ -653,47 +725,70 @@ export function AdminCourseReviewStudioPage() {
               }}
               onRepairApplied={refreshWorkspace}
             />
-          </main>
 
-          {/* RIGHT SIDEBAR: Review Actions & Regeneration */}
-          <aside className="lg:col-span-3">
-            <div className="sticky top-4 space-y-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Chapter {activeChapter.chapterOrder} Review Actions</CardTitle>
-                  <div className="mt-1 flex items-center gap-2">
-                    <StatusPill
-                      label={statusMeta(activeChapter.reviewStatus).label}
-                      tone={statusMeta(activeChapter.reviewStatus).tone}
-                      withDot
-                    />
-                    {activeChapter.estimatedLearningMinutes ? (
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-charcoal-muted">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                        {activeChapter.estimatedLearningMinutes}m
-                      </span>
-                    ) : null}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {activeChapter.warnings.length > 0 ? (
-                    <div className="space-y-1.5 rounded-control border border-mustard bg-mustard-tint p-3 text-xs text-charcoal">
-                      <p className="flex items-center gap-1.5 font-bold">
-                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                        Attention Needed Before Approval
-                      </p>
-                      <ul className="list-disc space-y-0.5 pl-4">
-                        {activeChapter.warnings.map((w, idx) => (
-                          <li key={idx}>{w}</li>
-                        ))}
-                      </ul>
-                    </div>
+          {/* 7. Collapsible Full-Width Review & Approval Actions */}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <CardTitle className="text-base">
+                    Chapter {activeChapter.chapterOrder} Review &amp; Approval Actions
+                  </CardTitle>
+                  <StatusPill
+                    label={statusMeta(activeChapter.reviewStatus).label}
+                    tone={statusMeta(activeChapter.reviewStatus).tone}
+                    withDot
+                  />
+                  {activeChapter.estimatedLearningMinutes ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-charcoal-muted">
+                      <Clock className="h-3 w-3" aria-hidden="true" />
+                      {activeChapter.estimatedLearningMinutes}m
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={reviewActionsOpen}
+                  onClick={() => setReviewActionsOpen((prev) => !prev)}
+                >
+                  {reviewActionsOpen ? (
+                    <>
+                      <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                      Collapse Review Actions
+                    </>
                   ) : (
-                    <div className="rounded-control border border-semantic-success/30 bg-semantic-success/10 p-3 text-xs text-charcoal">
-                      All lessons and assessments in this chapter are ready for sign-off.
-                    </div>
+                    <>
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                      Expand Review Actions
+                    </>
                   )}
+                </Button>
+              </div>
+            </CardHeader>
 
+            {reviewActionsOpen ? (
+              <CardContent className="space-y-4">
+                {activeChapter.warnings.length > 0 ? (
+                  <div className="space-y-1.5 rounded-control border border-mustard bg-mustard-tint p-3 text-xs text-charcoal">
+                    <p className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      Attention Needed Before Approval
+                    </p>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      {activeChapter.warnings.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="rounded-control border border-semantic-success/30 bg-semantic-success/10 p-3 text-xs text-charcoal">
+                    All lessons and assessments in this chapter are ready for sign-off.
+                  </div>
+                )}
+
+                <div className="grid gap-4 lg:grid-cols-2">
                   <div>
                     <label
                       htmlFor={`ch-notes-${activeChapter.id}`}
@@ -710,8 +805,26 @@ export function AdminCourseReviewStudioPage() {
                       className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-xs text-charcoal"
                     />
                   </div>
+                  <div>
+                    <label
+                      htmlFor={`ch-regen-${activeChapter.id}`}
+                      className="block text-xs font-semibold text-charcoal"
+                    >
+                      Regeneration Guidance (Optional)
+                    </label>
+                    <textarea
+                      id={`ch-regen-${activeChapter.id}`}
+                      rows={3}
+                      placeholder="e.g. Add more edge cases to the Java coding test..."
+                      value={regenFeedback}
+                      onChange={(e) => setRegenFeedback(e.target.value)}
+                      className="mt-1 w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-xs text-charcoal"
+                    />
+                  </div>
+                </div>
 
-                  <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-line pt-3">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -766,53 +879,51 @@ export function AdminCourseReviewStudioPage() {
                       Mark Changes Required
                     </Button>
                   </div>
-
-                  <div className="space-y-2 border-t border-sand-line pt-3">
-                    <label
-                      htmlFor={`ch-regen-${activeChapter.id}`}
-                      className="block text-xs font-semibold text-charcoal"
-                    >
-                      Regeneration Guidance (Optional)
-                    </label>
-                    <textarea
-                      id={`ch-regen-${activeChapter.id}`}
-                      rows={2}
-                      placeholder="e.g. Add more edge cases to the Java coding test..."
-                      value={regenFeedback}
-                      onChange={(e) => setRegenFeedback(e.target.value)}
-                      className="w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-xs text-charcoal"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                      disabled={isActionBusy || version.status !== 'DRAFT'}
-                      onClick={() =>
-                        regenerateChapterMutation.mutate({
-                          chapterId: activeChapter.id,
-                          notes: regenFeedback.trim() || undefined,
-                        })
-                      }
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Request Regeneration
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </aside>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isActionBusy || version.status !== 'DRAFT'}
+                    onClick={() =>
+                      regenerateChapterMutation.mutate({
+                        chapterId: activeChapter.id,
+                        notes: regenFeedback.trim() || undefined,
+                      })
+                    }
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Request Regeneration
+                  </Button>
+                </div>
+              </CardContent>
+            ) : null}
+          </Card>
         </div>
       )}
 
-      {/* Mobile Chapter Navigation Drawer */}
+      {/* Collapsible Chapter Navigation Drawer (All Viewports) */}
       <Drawer
-        open={mobileNavOpen}
-        onClose={() => setMobileNavOpen(false)}
+        open={chapterDrawerOpen}
+        onClose={() => setChapterDrawerOpen(false)}
         title="Course Chapters"
       >
         {sidebarList}
       </Drawer>
+
+      {/* Unsaved Chapter Edits Navigation Warning */}
+      <ConfirmDialog
+        open={pendingChapterId !== null}
+        title="Unsaved Changes in Current Chapter"
+        description={`Chapter ${activeChapter?.chapterOrder ?? ''} has unsaved reviewer notes or header edits. Leave this chapter without saving? Your local edits will remain in this session until saved or discarded.`}
+        confirmLabel="Leave Without Saving"
+        cancelLabel="Stay on Chapter"
+        onCancel={() => setPendingChapterId(null)}
+        onConfirm={() => {
+          if (pendingChapterId) {
+            setSelectedChapterId(pendingChapterId);
+          }
+          setPendingChapterId(null);
+        }}
+      />
 
       {/* Immutable Publication Confirmation */}
       <ConfirmDialog
