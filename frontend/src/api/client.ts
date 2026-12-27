@@ -1,3 +1,4 @@
+import { getDesktopConfigError, resolveApiUrl } from '../config/runtimeConfig';
 import type { ApiErrorPayload } from '../types/api';
 
 export class ApiClientError extends Error {
@@ -31,32 +32,72 @@ function readCookie(name: string): string | null {
 }
 
 let cachedCsrfToken: string | null = null;
+let inFlightCsrfRequest: Promise<string | null> | null = null;
 
 export function resetCsrfCache(): void {
   cachedCsrfToken = null;
+  inFlightCsrfRequest = null;
+}
+
+export function isCrossOriginApi(): boolean {
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return false;
+  }
+  try {
+    const csrfUrl = new URL(resolveApiUrl('/api/v1/auth/csrf'), window.location.origin);
+    return csrfUrl.origin !== window.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 async function ensureCsrfToken(forceRefresh = false): Promise<string | null> {
-  const cookieToken = readCookie('XSRF-TOKEN');
-  if (cookieToken && !forceRefresh) {
-    cachedCsrfToken = cookieToken;
-    return cookieToken;
+  const crossOrigin = isCrossOriginApi();
+
+  if (!crossOrigin) {
+    const cookieToken = readCookie('XSRF-TOKEN');
+    if (cookieToken && !forceRefresh) {
+      cachedCsrfToken = cookieToken;
+      return cookieToken;
+    }
   }
+
   if (cachedCsrfToken && !forceRefresh) {
     return cachedCsrfToken;
   }
 
-  const resp = await fetch('/api/v1/auth/csrf', {
-    method: 'GET',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
-  if (!resp.ok) {
-    return null;
+  if (inFlightCsrfRequest && !forceRefresh) {
+    return inFlightCsrfRequest;
   }
-  const data = (await resp.json()) as { token?: string };
-  cachedCsrfToken = readCookie('XSRF-TOKEN') ?? data.token ?? null;
-  return cachedCsrfToken;
+
+  let requestPromise!: Promise<string | null>;
+  requestPromise = (async () => {
+    try {
+      const resp = await fetch(resolveApiUrl('/api/v1/auth/csrf'), {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!resp.ok) {
+        return null;
+      }
+      const data = (await resp.json()) as { token?: string };
+      const resolved = crossOrigin
+        ? (data.token ?? null)
+        : (readCookie('XSRF-TOKEN') ?? data.token ?? null);
+      cachedCsrfToken = resolved;
+      return resolved;
+    } catch {
+      return null;
+    } finally {
+      if (inFlightCsrfRequest === requestPromise) {
+        inFlightCsrfRequest = null;
+      }
+    }
+  })();
+
+  inFlightCsrfRequest = requestPromise;
+  return requestPromise;
 }
 
 export interface RequestOptions {
@@ -66,8 +107,18 @@ export interface RequestOptions {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const desktopConfigError = getDesktopConfigError();
+  if (desktopConfigError) {
+    throw new ApiClientError({
+      status: 0,
+      errorCode: 'DESKTOP_CONFIG_ERROR',
+      message: desktopConfigError,
+    });
+  }
+
   const method = options.method ?? 'GET';
   const isMutating = MUTATING_METHODS.has(method);
+  const resolvedPath = resolveApiUrl(path);
 
   const execute = async (forceCsrfRefresh: boolean): Promise<Response> => {
     const headers: Record<string, string> = {
@@ -84,12 +135,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       }
     }
 
-    return fetch(path, {
-      method,
-      credentials: 'include',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+    try {
+      return await fetch(resolvedPath, {
+        method,
+        credentials: 'include',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+    } catch {
+      throw new ApiClientError({
+        status: 0,
+        errorCode: 'NETWORK_ERROR',
+        message: 'Unable to reach the LearnForge server. Check your internet connection and try again.',
+      });
+    }
   };
 
   let response = await execute(false);
@@ -165,13 +224,23 @@ export async function apiUpload<T>(
   formData: FormData,
   onProgress?: (percent: number) => void,
 ): Promise<T> {
+  const desktopConfigError = getDesktopConfigError();
+  if (desktopConfigError) {
+    throw new ApiClientError({
+      status: 0,
+      errorCode: 'DESKTOP_CONFIG_ERROR',
+      message: desktopConfigError,
+    });
+  }
+
+  const resolvedPath = resolveApiUrl(path);
   const sendOnce = async (
     forceCsrfRefresh: boolean,
   ): Promise<{ status: number; responseText: string }> => {
     const token = await ensureCsrfToken(forceCsrfRefresh);
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', path, true);
+      xhr.open('POST', resolvedPath, true);
       xhr.withCredentials = true;
       xhr.setRequestHeader('Accept', 'application/json');
       if (token) {
