@@ -58,7 +58,7 @@ spring:
           writetimeout: ${SMTP_WRITE_TIMEOUT_MS:10000}
 
 server:
-  port: ${SERVER_PORT:8081}
+  port: ${SERVER_PORT:${PORT:8081}}
   forward-headers-strategy: none
   error:
     include-message: never
@@ -70,7 +70,7 @@ server:
       cookie:
         name: ASSESSMENT_SESSION
         http-only: true
-        same-site: lax
+        same-site: ${SESSION_COOKIE_SAME_SITE:lax}
         path: /
         secure: ${SESSION_COOKIE_SECURE:false}
 
@@ -90,6 +90,7 @@ app:
   security:
     trusted-proxies: ${TRUSTED_PROXIES:}
     csrf-cookie-secure: ${SESSION_COOKIE_SECURE:false}
+    csrf-cookie-same-site: ${CSRF_COOKIE_SAME_SITE:${SESSION_COOKIE_SAME_SITE:lax}}
     activation-token-ttl-hours: 24
     reset-token-ttl-hours: 2
     login-rate-limit:
@@ -148,6 +149,11 @@ app:
       batch-size: ${MAIL_OUTBOX_BATCH_SIZE:20}
       max-attempts: ${MAIL_OUTBOX_MAX_ATTEMPTS:5}
       base-backoff-seconds: ${MAIL_OUTBOX_BASE_BACKOFF_SECONDS:30}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
+      base-url: ${BREVO_BASE_URL:https://api.brevo.com}
+      connect-timeout-ms: ${BREVO_CONNECT_TIMEOUT_MS:5000}
+      request-timeout-ms: ${BREVO_REQUEST_TIMEOUT_MS:10000}
   ai:
     provider: ${AI_PROVIDER:gemini}
     rate-limit:
