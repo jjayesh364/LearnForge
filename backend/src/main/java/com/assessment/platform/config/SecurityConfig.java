@@ -84,7 +84,10 @@ public class SecurityConfig {
             UserRepository userRepository,
             SecurityContextRepository securityContextRepository,
             ObjectMapper objectMapper,
-            @Value("${app.security.csrf-cookie-secure:${SESSION_COOKIE_SECURE:false}}") boolean csrfCookieSecure) throws Exception {
+            @Value("${app.security.csrf-cookie-secure:${SESSION_COOKIE_SECURE:false}}") boolean csrfCookieSecure,
+            @Value("${app.security.csrf-cookie-same-site:${CSRF_COOKIE_SAME_SITE:${SESSION_COOKIE_SAME_SITE:lax}}}") String csrfCookieSameSite) throws Exception {
+
+        String normalizedCsrfSameSite = normalizeSameSite(csrfCookieSameSite, csrfCookieSecure);
 
         RateLimitFilter rateLimitFilter =
                 new RateLimitFilter(loginRateLimiter, clientIpResolver, auditService, objectMapper);
@@ -94,7 +97,7 @@ public class SecurityConfig {
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrfTokenRepository.setCookiePath("/");
         csrfTokenRepository.setCookieCustomizer(cookie -> cookie
-                .sameSite("Lax")
+                .sameSite(normalizedCsrfSameSite)
                 .secure(csrfCookieSecure));
 
         http
@@ -144,8 +147,12 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(CorsProperties corsProperties) {
+        List<String> origins = corsProperties.getAllowedOrigins();
+        if (origins != null && origins.stream().anyMatch(origin -> origin != null && origin.contains("*"))) {
+            throw new IllegalStateException("Wildcard CORS origins are forbidden when allowCredentials=true");
+        }
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(corsProperties.getAllowedOrigins());
+        configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN", "Accept"));
         configuration.setAllowCredentials(true);
@@ -154,6 +161,23 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
         return source;
+    }
+
+    private static String normalizeSameSite(String sameSite, boolean secure) {
+        String trimmed = sameSite == null ? "" : sameSite.trim();
+        if ("lax".equalsIgnoreCase(trimmed)) {
+            return "Lax";
+        }
+        if ("strict".equalsIgnoreCase(trimmed)) {
+            return "Strict";
+        }
+        if ("none".equalsIgnoreCase(trimmed)) {
+            if (!secure) {
+                throw new IllegalStateException("SameSite=None requires Secure=true on CSRF cookie");
+            }
+            return "None";
+        }
+        throw new IllegalStateException("Unsupported CSRF cookie SameSite value: " + sameSite);
     }
 
     private static void writeJsonError(

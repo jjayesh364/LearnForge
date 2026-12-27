@@ -6,7 +6,7 @@ server:
         name: __Host-ASSESSMENT_SESSION
         http-only: true
         secure: true
-        same-site: lax
+        same-site: ${SESSION_COOKIE_SAME_SITE:lax}
         path: /
 
 spring:
@@ -15,8 +15,11 @@ spring:
       ddl-auto: validate
 
 app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://tauri.localhost}
   security:
     csrf-cookie-secure: true
+    csrf-cookie-same-site: ${CSRF_COOKIE_SAME_SITE:${SESSION_COOKIE_SAME_SITE:lax}}
     trusted-proxies: ${TRUSTED_PROXIES:}
   mail:
     provider: ${MAIL_PROVIDER:smtp}

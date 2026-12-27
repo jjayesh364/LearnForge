@@ -1,0 +1,36 @@
+# Isolated Neon PostgreSQL profile (activated only via SPRING_PROFILES_ACTIVE=neon)
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}
+    username: ${DB_USERNAME:assessment_app}
+    password: ${DB_PASSWORD}
+    hikari:
+      pool-name: learnforge-neon-app-pool
+      maximum-pool-size: ${DB_APP_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_APP_POOL_MIN_IDLE:1}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1500000}
+      keepalive-time: ${DB_POOL_KEEPALIVE_MS:240000}
+
+  flyway:
+    enabled: false
+
+app:
+  datasource:
+    triple-pool:
+      enabled: ${DB_TRIPLE_POOL_ENABLED:true}
+    faculty:
+      url: ${DB_FACULTY_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}}
+      username: ${DB_FACULTY_USERNAME:assessment_faculty}
+      password: ${DB_FACULTY_PASSWORD}
+      maximum-pool-size: ${DB_FACULTY_POOL_MAX_SIZE:8}
+      minimum-idle: ${DB_FACULTY_POOL_MIN_IDLE:1}
+    student:
+      url: ${DB_STUDENT_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}}
+      username: ${DB_STUDENT_USERNAME:assessment_student}
+      password: ${DB_STUDENT_PASSWORD}
+      maximum-pool-size: ${DB_STUDENT_POOL_MAX_SIZE:12}
+      minimum-idle: ${DB_STUDENT_POOL_MIN_IDLE:1}
+  db-assertion:
+    enabled: ${DB_ASSERTION_ENABLED:true}
+    active-key-version: ${DB_ASSERTION_ACTIVE_KEY_VERSION:1}
+    database-name: ${DB_NAME:neondb}
