@@ -12,6 +12,7 @@ public class MailProperties {
     private String supportEmail = "learnforgeteam@gmail.com";
     private boolean devCaptureEnabled = true;
     private Outbox outbox = new Outbox();
+    private Brevo brevo = new Brevo();
 
     public String getProvider() {
         return provider;
@@ -69,6 +70,14 @@ public class MailProperties {
         this.outbox = outbox;
     }
 
+    public Brevo getBrevo() {
+        return brevo;
+    }
+
+    public void setBrevo(Brevo brevo) {
+        this.brevo = brevo != null ? brevo : new Brevo();
+    }
+
     public static class Outbox {
         private boolean enabled = true;
         private long pollIntervalMs = 5000;
@@ -114,6 +123,45 @@ public class MailProperties {
 
         public void setBaseBackoffSeconds(long baseBackoffSeconds) {
             this.baseBackoffSeconds = baseBackoffSeconds;
+        }
+    }
+
+    public static class Brevo {
+        private String apiKey = "";
+        private String baseUrl = "https://api.brevo.com";
+        private int connectTimeoutMs = 5000;
+        private int requestTimeoutMs = 10000;
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public int getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(int connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public int getRequestTimeoutMs() {
+            return requestTimeoutMs;
+        }
+
+        public void setRequestTimeoutMs(int requestTimeoutMs) {
+            this.requestTimeoutMs = requestTimeoutMs;
         }
     }
 }

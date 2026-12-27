@@ -123,3 +123,20 @@ dialog.nav-drawer:not([open]) {
   inset: auto 0 0 0;
   border-block-end: 3px solid var(--accent-lavender);
 }
+
+@keyframes faculty-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-faculty-enter {
+    animation: faculty-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}

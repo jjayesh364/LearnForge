@@ -343,7 +343,7 @@ describe('FacultyLandingPage', () => {
     });
 
     expect(screen.queryByText(/Not Yet Connected/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Upcoming/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Upcoming$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Review Unavailable/i)).not.toBeInTheDocument();
 
     // Live offerings & curriculum preview

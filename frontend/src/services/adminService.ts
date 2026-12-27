@@ -1,4 +1,5 @@
 import { apiRequest, apiUpload } from '../api/client';
+import { resolveApiUrl } from '../config/runtimeConfig';
 import type {
   AccountLockResponse,
   AccountStatus,
@@ -115,7 +116,7 @@ export const adminService = {
 
   // Bulk Excel Import
   getBulkTemplateUrl(role: 'STUDENT' | 'FACULTY'): string {
-    return `/api/v1/admin/bulk-imports/templates/${role.toLowerCase()}`;
+    return resolveApiUrl(`/api/v1/admin/bulk-imports/templates/${role.toLowerCase()}`);
   },
 
   previewBulkImport(targetRole: 'STUDENT' | 'FACULTY', file: File): Promise<BulkImportPreviewResponse> {
@@ -150,7 +151,7 @@ export const adminService = {
   },
 
   getBulkErrorReportUrl(importId: string): string {
-    return `/api/v1/admin/bulk-imports/${encodeURIComponent(importId)}/error-report`;
+    return resolveApiUrl(`/api/v1/admin/bulk-imports/${encodeURIComponent(importId)}/error-report`);
   },
 
   // Email Outbox & Pending Activations

@@ -273,8 +273,8 @@ describe('Stage 3.2 UI Primitives & Application Shell', () => {
       await screen.findByText('Faculty workspace connected to live offering and assessment services.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Verified Server Role: FACULTY/i)).toBeInTheDocument();
-    expect(screen.getByText('My Courses & Offerings')).toBeInTheDocument();
-    expect(screen.getByText('Published Master Courses')).toBeInTheDocument();
+    expect(screen.getByText('My Course Offerings')).toBeInTheDocument();
+    expect(screen.getByText('Published Courses')).toBeInTheDocument();
     expect(screen.queryByText('Course & Chapter Authoring Not Yet Connected')).not.toBeInTheDocument();
     expect(screen.queryByText('Quiz & Java Assessment Review Unavailable')).not.toBeInTheDocument();
   });

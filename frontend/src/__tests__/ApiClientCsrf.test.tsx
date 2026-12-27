@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiRequest, isCrossOriginApi, resetCsrfCache } from '../api/client';
+import { apiRequest, apiUpload, isCrossOriginApi, resetCsrfCache } from '../api/client';
 
 describe('API Client Cross-Origin & Same-Origin CSRF Handling', () => {
   beforeEach(() => {
@@ -189,5 +189,98 @@ describe('API Client Cross-Origin & Same-Origin CSRF Handling', () => {
     const res = await apiRequest<{ ok: boolean }>('/api/v1/auth/login', { method: 'POST', body: {} });
     expect(res.ok).toBe(true);
     expect(csrfAttempt).toBe(2);
+  });
+
+  it('aborts on timeout, cleans up timers, and rejects with REQUEST_TIMEOUT', async () => {
+    vi.useFakeTimers();
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const pending = apiRequest('/api/v1/auth/me', { timeoutMs: 250 });
+      const assertion = expect(pending).rejects.toMatchObject({
+        status: 0,
+        errorCode: 'REQUEST_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      await assertion;
+      expect(clearTimeoutSpy).toHaveBeenCalled();
+    } finally {
+      clearTimeoutSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('honors external AbortSignal and cleans up abort listener', async () => {
+    const external = new AbortController();
+    const removeSpy = vi.spyOn(external.signal, 'removeEventListener');
+
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = apiRequest('/api/v1/auth/me', { signal: external.signal, timeoutMs: 20_000 });
+    external.abort();
+
+    await expect(pending).rejects.toMatchObject({
+      status: 0,
+      errorCode: 'REQUEST_ABORTED',
+    });
+    expect(removeSpy).toHaveBeenCalled();
+    removeSpy.mockRestore();
+  });
+
+  it('preserves upload functionality with credentials and CSRF header', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://learnforge-backend-7ty6.onrender.com');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ token: 'upload-csrf-token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    const setHeaders: Record<string, string> = {};
+    let withCredentials = false;
+    class MockXhr {
+      upload = { onprogress: null as ((e: ProgressEvent) => void) | null };
+      status = 200;
+      responseText = JSON.stringify({ uploaded: true });
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      set withCredentials(v: boolean) {
+        withCredentials = v;
+      }
+      open() {}
+      setRequestHeader(k: string, v: string) {
+        setHeaders[k] = v;
+      }
+      send() {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', MockXhr);
+
+    const form = new FormData();
+    const res = await apiUpload<{ uploaded: boolean }>('/api/v1/admin/upload', form);
+    expect(res.uploaded).toBe(true);
+    expect(withCredentials).toBe(true);
+    expect(setHeaders['X-XSRF-TOKEN']).toBe('upload-csrf-token');
   });
 });

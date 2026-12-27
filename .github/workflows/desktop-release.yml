@@ -1,0 +1,129 @@
+name: LearnForge Windows Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        type: string
+      api_base_url:
+        description: 'Hosted HTTPS LearnForge backend URL (overrides LEARNFORGE_PROD_API_URL var)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-desktop:
+    name: Build Windows x64 Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Rust MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Validate TypeScript and Vitest suite
+        working-directory: frontend
+        run: |
+          npx tsc -b
+          npm test -- --run
+
+      - name: Resolve and validate production HTTPS API URL
+        id: api_cfg
+        shell: pwsh
+        run: |
+          $apiUrl = "${{ inputs.api_base_url }}"
+          if ([string]::IsNullOrWhiteSpace($apiUrl)) {
+            $apiUrl = "${{ vars.LEARNFORGE_PROD_API_URL }}"
+          }
+          if ([string]::IsNullOrWhiteSpace($apiUrl)) {
+            Write-Error "Missing production API URL. Configure repository variable LEARNFORGE_PROD_API_URL or provide api_base_url."
+            exit 1
+          }
+          if ($apiUrl -notmatch '^https://') {
+            Write-Error "Production desktop builds must use an https:// backend URL."
+            exit 1
+          }
+          "url=$apiUrl" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build LearnForge Windows NSIS installer
+        working-directory: frontend
+        env:
+          VITE_DESKTOP_APP: 'true'
+          VITE_API_BASE_URL: ${{ steps.api_cfg.outputs.url }}
+        run: npm run tauri:build -- --bundles nsis
+
+      - name: Collect installer and compute SHA-256
+        id: artifacts
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path "frontend/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            Write-Error "NSIS installer (.exe) was not generated."
+            exit 1
+          }
+          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash
+          "installer_path=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Determine release tag
+        id: rel
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag_name }}" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: LearnForge Desktop ${{ steps.rel.outputs.tag }}
+          draft: false
+          prerelease: false
+          files: ${{ steps.artifacts.outputs.installer_path }}
+          body: |
+            ## LearnForge Desktop ${{ steps.rel.outputs.tag }}
+
+            ### Installer
+            - **File:** `${{ steps.artifacts.outputs.installer_name }}`
+            - **SHA-256:** `${{ steps.artifacts.outputs.sha256 }}`
+            - **Supported OS:** Windows 10 / Windows 11 (x64)
+
+            ### Installation Instructions
+            1. Download `${{ steps.artifacts.outputs.installer_name }}`.
+            2. Run the installer. If Microsoft Defender SmartScreen displays an unrecognized-app prompt (this initial release is unsigned), click **More info → Run anyway** after verifying the SHA-256 checksum above.
+            3. Launch **LearnForge** from the Start Menu or Desktop shortcut.
+
+            ### Notes & Limitations
+            - Requires an active internet connection to communicate with the hosted LearnForge HTTPS backend.
+            - Does not bundle or run a local database or Java execution worker.
+            - Uses the Windows WebView2 runtime (automatically bootstrapped if not already installed).

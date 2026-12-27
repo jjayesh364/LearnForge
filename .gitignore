@@ -32,4 +32,9 @@ frontend/coverage/
 .DS_Store
 Thumbs.db
 
+# Backups & Database Dumps
+backups/
+*.dump
+*.bak
+
 .env.local

@@ -131,6 +131,26 @@ npm test
 
 ---
 
+## Windows Desktop Application (Tauri 2)
+
+LearnForge also ships as an installable Windows 10/11 (x64) desktop client powered by **Tauri 2** and WebView2, connecting over HTTPS to the hosted Spring Boot backend:
+
+```powershell
+# Desktop development mode (uses Vite dev server & proxy)
+cd frontend
+npm run tauri:dev
+
+# Production Windows NSIS installer build
+$env:VITE_DESKTOP_APP = "true"
+$env:VITE_API_BASE_URL = "https://api.your-university-domain.edu"
+npm run tauri:build -- --bundles nsis
+```
+
+See [Windows Desktop Application Guide](docs/DESKTOP_APPLICATION.md) for architecture, MSVC prerequisites, cross-origin CORS/cookie requirements, and automated GitHub Releases.
+
+---
+
 ## Additional Documentation
 - [Architecture & Security Design](docs/ARCHITECTURE.md)
 - [Phase 1 REST API Reference](docs/API.md)
+- [Windows Desktop Application Guide](docs/DESKTOP_APPLICATION.md)

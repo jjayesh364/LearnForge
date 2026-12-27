@@ -2,10 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
+  Award,
+  BarChart3,
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Code2,
   Compass,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
   GraduationCap,
@@ -16,11 +20,16 @@ import {
   LogOut,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
   ShieldCheck,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { SweepingGoldArc } from '../components/EditorialArtwork';
+import { SidebarSecurityWave } from '../components/ui/PortalPrimitives';
 import { RoleBadge } from '../components/StatusBadge';
 import { Drawer } from '../components/ui/Drawer';
 import { cn } from '../lib/cn';
@@ -96,18 +105,51 @@ function getBreadcrumbs(pathname: string): BreadcrumbItem[] {
     return [{ label: 'Administration', to: '/admin' }, { label: 'Offerings & Groups' }];
   }
   if (pathname === '/faculty') {
-    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Faculty Workspace' }];
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Dashboard' }];
+  }
+  if (pathname === '/faculty/courses') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'My Courses' }];
+  }
+  if (pathname === '/faculty/assessments') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Assessments' }];
+  }
+  if (pathname === '/faculty/students') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Students & Groups' }];
+  }
+  if (pathname === '/faculty/drafts') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Draft Studio' }];
+  }
+  if (pathname === '/faculty/ai-review') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'AI Proposal Review' }];
+  }
+  if (pathname === '/faculty/analytics') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Reports & Analytics' }];
+  }
+  if (pathname === '/faculty/settings') {
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Settings' }];
   }
   if (pathname === '/faculty/control-plane') {
-    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Course Delivery & Studio' }];
+    return [{ label: 'Faculty', to: '/faculty' }, { label: 'Course Control Plane' }];
   }
   if (pathname === '/student') {
     return [{ label: 'Student', to: '/student' }, { label: 'Student Workspace' }];
   }
+  if (pathname === '/student/courses') {
+    return [{ label: 'Student', to: '/student' }, { label: 'My Courses' }];
+  }
+  if (pathname === '/student/assessments') {
+    return [{ label: 'Student', to: '/student' }, { label: 'Assessments' }];
+  }
+  if (pathname === '/student/results') {
+    return [{ label: 'Student', to: '/student' }, { label: 'Results' }];
+  }
+  if (pathname === '/student/settings') {
+    return [{ label: 'Student', to: '/student' }, { label: 'Settings' }];
+  }
   if (pathname.startsWith('/student/offerings/')) {
     return [
       { label: 'Student', to: '/student' },
-      { label: 'Student Workspace', to: '/student' },
+      { label: 'My Courses', to: '/student/courses' },
       { label: 'Course Workspace' },
     ];
   }
@@ -158,21 +200,166 @@ function getRoleNavItems(role?: UserRole): NavEntry[] {
   return [];
 }
 
+function getFacultyNavGroups(): Array<{ title: string; items: NavEntry[] }> {
+  return [
+    {
+      title: 'Main',
+      items: [
+        { to: '/faculty', label: 'Dashboard', end: true, icon: <LayoutDashboard className="h-4 w-4" /> },
+        { to: '/faculty/courses', label: 'My Courses', icon: <BookOpen className="h-4 w-4" /> },
+        { to: '/faculty/assessments', label: 'Assessments', icon: <Code2 className="h-4 w-4" /> },
+        { to: '/faculty/students', label: 'Students & Groups', icon: <Users className="h-4 w-4" /> },
+      ],
+    },
+    {
+      title: 'Teaching',
+      items: [
+        { to: '/faculty/drafts', label: 'Draft Studio', icon: <Layers className="h-4 w-4" /> },
+        { to: '/faculty/ai-review', label: 'AI Proposal Review', icon: <Sparkles className="h-4 w-4" /> },
+        { to: '/faculty/analytics', label: 'Reports & Analytics', icon: <BarChart3 className="h-4 w-4" /> },
+      ],
+    },
+  ];
+}
+
+function getStudentNavGroups(): Array<{ title: string; items: NavEntry[] }> {
+  return [
+    {
+      title: 'Learning',
+      items: [
+        { to: '/student', label: 'Student Workspace', end: true, icon: <LayoutDashboard className="h-4 w-4" /> },
+        { to: '/student/courses', label: 'My Courses', icon: <BookOpen className="h-4 w-4" /> },
+        { to: '/student/assessments', label: 'Assessments', icon: <FileCheck2 className="h-4 w-4" /> },
+        { to: '/student/results', label: 'Results', icon: <Award className="h-4 w-4" /> },
+      ],
+    },
+  ];
+}
+
 function SidebarNavList({
   role,
+  collapsed = false,
   onNavigate,
 }: {
   role?: UserRole;
+  collapsed?: boolean;
   onNavigate?: () => void;
 }) {
   const roleItems = useMemo(() => getRoleNavItems(role), [role]);
+  const facultyGroups = useMemo(() => (role === 'FACULTY' ? getFacultyNavGroups() : []), [role]);
+  const studentGroups = useMemo(() => (role === 'STUDENT' ? getStudentNavGroups() : []), [role]);
+
+  if (role === 'FACULTY' || role === 'STUDENT') {
+    const groups = role === 'FACULTY' ? facultyGroups : studentGroups;
+    const settingsTo = role === 'FACULTY' ? '/faculty/settings' : '/student/settings';
+    return (
+      <div className="space-y-5">
+        {groups.map((group) => (
+          <div key={group.title}>
+            {!collapsed ? (
+              <p className="px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-charcoal-subtle">
+                {group.title}
+              </p>
+            ) : (
+              <div className="mx-auto my-1 h-px w-6 bg-sand-line" aria-hidden="true" />
+            )}
+            <div className="mt-1.5 space-y-1">
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  title={collapsed ? item.label : undefined}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm transition-colors',
+                      collapsed && 'justify-center px-2',
+                      isActive
+                        ? 'bg-mustard/75 font-semibold text-charcoal shadow-sm'
+                        : 'font-medium text-charcoal-muted hover:bg-sand/70 hover:text-charcoal',
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors',
+                          isActive ? 'text-charcoal' : 'text-charcoal-subtle',
+                        )}
+                      >
+                        {item.icon}
+                      </span>
+                      {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        <div>
+          {!collapsed ? (
+            <p className="px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-charcoal-subtle">
+              Account
+            </p>
+          ) : (
+            <div className="mx-auto my-1 h-px w-6 bg-sand-line" aria-hidden="true" />
+          )}
+          <div className="mt-1.5 space-y-1">
+            <NavLink
+              to="/change-password"
+              title={collapsed ? 'Security' : undefined}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm transition-colors',
+                  collapsed && 'justify-center px-2',
+                  isActive
+                    ? 'bg-mustard/75 font-semibold text-charcoal shadow-sm'
+                    : 'font-medium text-charcoal-muted hover:bg-sand/70 hover:text-charcoal',
+                )
+              }
+            >
+              <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center">
+                <KeyRound className="h-4 w-4" />
+              </span>
+              {!collapsed ? <span className="truncate">Security</span> : null}
+            </NavLink>
+            <NavLink
+              to={settingsTo}
+              title={collapsed ? 'Settings' : undefined}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-xl px-2.5 py-2 text-sm transition-colors',
+                  collapsed && 'justify-center px-2',
+                  isActive
+                    ? 'bg-mustard/75 font-semibold text-charcoal shadow-sm'
+                    : 'font-medium text-charcoal-muted hover:bg-sand/70 hover:text-charcoal',
+                )
+              }
+            >
+              <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center">
+                <Settings className="h-4 w-4" />
+              </span>
+              {!collapsed ? <span className="truncate">Settings</span> : null}
+            </NavLink>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {roleItems.length > 0 ? (
         <div>
           <p className="px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-charcoal-subtle">
-            {role === 'ADMIN' ? 'Administration' : role === 'FACULTY' ? 'Teaching' : 'Learning'}
+            {role === 'ADMIN' ? 'Administration' : 'Learning'}
           </p>
           <div className="mt-2 space-y-1">
             {roleItems.map((item) => (
@@ -254,7 +441,10 @@ export function AppLayout() {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const isFaculty = user?.role === 'FACULTY';
+  const isModernShell = user?.role === 'FACULTY' || user?.role === 'STUDENT';
 
   const breadcrumbs = useMemo(() => getBreadcrumbs(location.pathname), [location.pathname]);
   const isFullWidthStudio =
@@ -325,46 +515,108 @@ export function AppLayout() {
         Skip to main content
       </a>
 
-      {/* Slim Editorial Sidebar (Desktop lg+) */}
-      <aside className="hidden lg:flex lg:w-[224px] lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-sand-line lg:bg-cream lg:px-5 lg:py-6">
+      {/* Slim Editorial / Collapsible Sidebar (Desktop lg+) */}
+      <aside
+        className={cn(
+          'hidden lg:flex lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-sand-line lg:bg-cream lg:py-6 lg:transition-[width] lg:duration-200 lg:ease-out',
+          isModernShell
+            ? sidebarCollapsed
+              ? 'lg:w-[76px] lg:px-3'
+              : 'lg:w-[244px] lg:px-4'
+            : 'lg:w-[224px] lg:px-5',
+        )}
+      >
         <div>
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-charcoal text-mustard">
-              <Compass className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <span className="block truncate font-display text-2xl font-bold tracking-tight text-charcoal leading-none">
-                LearnForge
-              </span>
-              <span className="mt-0.5 block truncate font-mono text-[9px] uppercase tracking-[0.12em] text-charcoal-subtle">
-                University Portal
-              </span>
-            </div>
-          </Link>
+          <div className={cn('flex items-center justify-between gap-2', sidebarCollapsed && isModernShell && 'flex-col gap-3')}>
+            <Link to="/" className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-charcoal text-mustard">
+                <Compass className="h-4 w-4" aria-hidden="true" />
+              </div>
+              {!(isModernShell && sidebarCollapsed) ? (
+                <div className="min-w-0">
+                  <span className="block truncate font-display text-2xl font-bold tracking-tight text-charcoal leading-none">
+                    LearnForge
+                  </span>
+                  <span className="mt-0.5 block truncate font-mono text-[9px] uppercase tracking-[0.12em] text-charcoal-subtle">
+                    University Portal
+                  </span>
+                </div>
+              ) : null}
+            </Link>
+            {isModernShell ? (
+              <button
+                type="button"
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sand-line bg-sand-soft/70 text-charcoal-muted transition-colors hover:bg-sand hover:text-charcoal"
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
+          </div>
 
-          <nav aria-label="Primary" className="mt-9">
-            <SidebarNavList role={user?.role} />
+          <nav aria-label="Primary" className="mt-8">
+            <SidebarNavList role={user?.role} collapsed={isModernShell && sidebarCollapsed} />
           </nav>
         </div>
 
-        {/* Signature Mustard Action Block linking to real supported route */}
-        <div className="relative mt-8 pt-4">
-          <div className="relative z-10 mx-auto -mb-4 flex h-9 w-9 items-center justify-center rounded-full border-2 border-charcoal bg-cream">
-            {sidebarFeature.icon}
+        {/* Signature Account Security / Governance Card */}
+        {isModernShell ? (
+          sidebarCollapsed ? (
+            <div className="mt-6 flex justify-center">
+              <Link
+                to="/change-password"
+                title="Account Security — Update Password"
+                aria-label="Account Security — Update Password"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-sand-strong bg-mustard/80 text-charcoal shadow-sm hover:bg-mustard"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+          ) : (
+            <div className="relative mt-8 overflow-hidden rounded-2xl border border-sand-line bg-sand-soft/60 pt-4">
+              <SidebarSecurityWave className="pointer-events-none absolute inset-x-0 bottom-0 h-24 w-full object-cover" />
+              <div className="relative z-10 mx-auto -mb-3.5 flex h-8 w-8 items-center justify-center rounded-full border border-sand-strong bg-cream shadow-sm">
+                <ShieldCheck className="h-4 w-4 text-charcoal" aria-hidden="true" />
+              </div>
+              <div className="relative z-10 mx-3 mb-3 rounded-xl bg-mustard/90 px-3.5 pb-3.5 pt-5 text-center shadow-sm">
+                <p className="font-display text-sm font-bold leading-snug text-charcoal">
+                  Account Security
+                </p>
+                <Link
+                  to="/change-password"
+                  className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-cream px-3 py-1.5 text-xs font-semibold text-charcoal transition-colors hover:bg-sand-soft"
+                >
+                  <span>Update Password</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="relative mt-8 pt-4">
+            <div className="relative z-10 mx-auto -mb-4 flex h-9 w-9 items-center justify-center rounded-full border-2 border-charcoal bg-cream">
+              {sidebarFeature.icon}
+            </div>
+            <div className="bg-mustard px-4 pb-4 pt-6 text-center">
+              <p className="font-display text-sm font-bold leading-snug text-charcoal">
+                {sidebarFeature.title}
+              </p>
+              <Link
+                to={sidebarFeature.to}
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 bg-cream px-3 py-2 text-xs font-semibold text-charcoal hover:bg-sand-soft"
+              >
+                <span>{sidebarFeature.cta}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
-          <div className="bg-mustard px-4 pb-4 pt-6 text-center">
-            <p className="font-display text-sm font-bold leading-snug text-charcoal">
-              {sidebarFeature.title}
-            </p>
-            <Link
-              to={sidebarFeature.to}
-              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 bg-cream px-3 py-2 text-xs font-semibold text-charcoal hover:bg-sand-soft"
-            >
-              <span>{sidebarFeature.cta}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
+        )}
       </aside>
 
       {/* Main Column */}
@@ -455,6 +707,17 @@ export function AppLayout() {
                     <p className="truncate text-xs font-semibold text-charcoal">{user.name}</p>
                     <p className="truncate font-mono text-[11px] text-charcoal-subtle">{user.email}</p>
                   </div>
+                  {isModernShell ? (
+                    <Link
+                      to={isFaculty ? '/faculty/settings' : '/student/settings'}
+                      role="menuitem"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="mt-1 flex items-center gap-2 rounded-control px-3 py-2 text-xs font-medium text-charcoal hover:bg-sand"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-lavender-deep" aria-hidden="true" />
+                      {isFaculty ? 'Faculty Settings' : 'Account Settings'}
+                    </Link>
+                  ) : null}
                   <Link
                     to="/change-password"
                     role="menuitem"

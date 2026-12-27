@@ -1,3 +1,5 @@
+export { AnimatedCounter } from './AnimatedCounter';
+export type { AnimatedCounterProps } from './AnimatedCounter';
 export { Button, buttonClasses } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './Card';
@@ -13,6 +15,21 @@ export { MetricCard } from './MetricCard';
 export type { MetricAccent, MetricCardProps } from './MetricCard';
 export { PageHeader } from './PageHeader';
 export type { PageHeaderProps } from './PageHeader';
+export {
+  Accordion,
+  ProgressBar,
+  SearchBar,
+  SectionHeader,
+  SidebarSecurityWave,
+} from './PortalPrimitives';
+export type {
+  AccordionProps,
+  ProgressBarProps,
+  SearchBarProps,
+  SectionHeaderProps,
+} from './PortalPrimitives';
+export { StatCard } from './StatCard';
+export type { StatCardProps, StatTone } from './StatCard';
 export { StatusPill } from './StatusPill';
 export type { PillTone, StatusPillProps } from './StatusPill';
 export { Tabs } from './Tabs';

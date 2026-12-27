@@ -233,15 +233,17 @@ export function StudentCourseWorkspacePage() {
                 />
               ) : (
                 chapterDetail.lessons.map((lesson) => (
-                  <Card key={lesson.id}>
+                  <Card key={lesson.id} className="rounded-2xl bg-cream">
                     <CardHeader>
-                      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-charcoal-subtle">
+                      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-lavender-deep">
                         Lesson {lesson.lessonOrder}
                       </p>
                       <CardTitle>{lesson.title}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      <SafeMarkdown content={lesson.contentMarkdown} />
+                      <div className="max-w-3xl">
+                        <SafeMarkdown content={lesson.contentMarkdown} />
+                      </div>
 
                       {lesson.materials.length > 0 ? (
                         <div className="space-y-2 border-t border-sand-line pt-4">
@@ -386,14 +388,14 @@ export function StudentCourseWorkspacePage() {
         </Link>
       </div>
 
-      {/* Sand Hero Summary */}
-      <section className="rounded-panel border border-sand-line bg-sand p-6 sm:p-8">
+      {/* Course Overview Header */}
+      <section className="rounded-2xl border border-[#DFD2F2] bg-gradient-to-r from-[#EFE8FA] via-[#F7F2FC] to-cream p-6 shadow-sm sm:p-7">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-xs font-semibold text-charcoal-muted">
               {offering.courseCode ?? 'Course'} · {offering.academicTerm}
             </p>
-            <h1 className="mt-1.5 font-display text-2xl font-bold tracking-[-0.025em] text-charcoal sm:text-3xl">
+            <h1 className="mt-1.5 font-display text-2xl font-bold tracking-[-0.025em] text-charcoal-ink sm:text-3xl">
               {offering.courseTitle ?? offering.offeringTitle}
             </h1>
             <p className="mt-1 text-sm text-charcoal-muted">{offering.offeringTitle}</p>
@@ -412,7 +414,7 @@ export function StudentCourseWorkspacePage() {
             </div>
           </div>
 
-          <div className="w-full max-w-xs rounded-control border border-sand-strong bg-cream p-4">
+          <div className="w-full max-w-xs rounded-2xl border border-sand-line bg-cream p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-semibold text-charcoal">
               <span>Course Progress</span>
               <span>
@@ -460,11 +462,11 @@ export function StudentCourseWorkspacePage() {
                 type="button"
                 aria-current={selected ? 'step' : undefined}
                 onClick={() => setSelectedChapterId(ch.chapterId)}
-                className={`flex flex-col justify-between rounded-card border p-3.5 text-left transition-colors ${
+                className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all duration-200 ${
                   selected
-                    ? 'border-charcoal bg-cream ring-1 ring-charcoal'
+                    ? 'border-lavender bg-cream shadow-sm ring-1 ring-lavender'
                     : ch.unlocked
-                      ? 'border-sand-line bg-cream hover:bg-sand-soft'
+                      ? 'border-sand-line bg-cream hover:-translate-y-0.5 hover:bg-sand-soft hover:shadow-sm'
                       : 'border-sand-line bg-sand/60 text-charcoal-muted hover:bg-sand'
                 }`}
               >
