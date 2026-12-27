@@ -111,6 +111,48 @@ class TauriDesktopCorsAndCookieTests {
         assertThat(sessionSetCookie).contains("HttpOnly");
         assertThat(sessionSetCookie).contains("Secure");
         assertThat(sessionSetCookie).contains("SameSite=None");
+
+        // Cross-origin SPAs cannot read document.cookie on the backend domain and send the JSON token from /api/v1/auth/csrf
+        String jsonCsrfToken = String.valueOf(csrfResponse.getBody().get("token"));
+        assertThat(jsonCsrfToken).isNotBlank().isNotEqualTo(xsrfTokenValue);
+
+        HttpHeaders jsonTokenLoginHeaders = new HttpHeaders();
+        jsonTokenLoginHeaders.setContentType(MediaType.APPLICATION_JSON);
+        jsonTokenLoginHeaders.setOrigin("http://tauri.localhost");
+        jsonTokenLoginHeaders.add(HttpHeaders.COOKIE, xsrfCookiePair);
+        jsonTokenLoginHeaders.add("X-XSRF-TOKEN", jsonCsrfToken);
+
+        ResponseEntity<Map> jsonTokenLoginResp = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new HttpEntity<>(Map.of("email", "desktop@u.edu", "password", "StudentPassSecret#2026"), jsonTokenLoginHeaders),
+                Map.class);
+        assertThat(jsonTokenLoginResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // Forged CSRF token must still be rejected
+        HttpHeaders forgedHeaders = new HttpHeaders();
+        forgedHeaders.setContentType(MediaType.APPLICATION_JSON);
+        forgedHeaders.setOrigin("http://tauri.localhost");
+        forgedHeaders.add(HttpHeaders.COOKIE, xsrfCookiePair);
+        forgedHeaders.add("X-XSRF-TOKEN", "forged-invalid-token");
+
+        ResponseEntity<Map> forgedResp = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new HttpEntity<>(Map.of("email", "desktop@u.edu", "password", "StudentPassSecret#2026"), forgedHeaders),
+                Map.class);
+        assertThat(forgedResp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // Mismatched cookie and header (valid UUID format but different from cookie) must be rejected
+        HttpHeaders mismatchedHeaders = new HttpHeaders();
+        mismatchedHeaders.setContentType(MediaType.APPLICATION_JSON);
+        mismatchedHeaders.setOrigin("http://tauri.localhost");
+        mismatchedHeaders.add(HttpHeaders.COOKIE, xsrfCookiePair);
+        mismatchedHeaders.add("X-XSRF-TOKEN", "00000000-0000-4000-8000-000000000000");
+
+        ResponseEntity<Map> mismatchedResp = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new HttpEntity<>(Map.of("email", "desktop@u.edu", "password", "StudentPassSecret#2026"), mismatchedHeaders),
+                Map.class);
+        assertThat(mismatchedResp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test

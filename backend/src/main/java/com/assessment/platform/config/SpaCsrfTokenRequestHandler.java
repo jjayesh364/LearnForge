@@ -28,6 +28,15 @@ public final class SpaCsrfTokenRequestHandler implements CsrfTokenRequestHandler
     @Override
     public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
         String headerValue = request.getHeader(csrfToken.getHeaderName());
-        return (StringUtils.hasText(headerValue) ? this.plain : this.xor).resolveCsrfTokenValue(request, csrfToken);
+        if (StringUtils.hasText(headerValue)) {
+            // Cross-origin SPAs (e.g. Tauri desktop) cannot read the backend's XSRF-TOKEN cookie
+            // via document.cookie and therefore send the XOR-masked token returned by /api/v1/auth/csrf.
+            String decoded = this.xor.resolveCsrfTokenValue(request, csrfToken);
+            if (decoded != null) {
+                return decoded;
+            }
+            return this.plain.resolveCsrfTokenValue(request, csrfToken);
+        }
+        return this.xor.resolveCsrfTokenValue(request, csrfToken);
     }
 }
