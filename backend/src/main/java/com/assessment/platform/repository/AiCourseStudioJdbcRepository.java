@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AiCourseStudioJdbcRepository {
 
+    private static final Logger log = LoggerFactory.getLogger(AiCourseStudioJdbcRepository.class);
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -578,6 +581,8 @@ public class AiCourseStudioJdbcRepository {
     // -------------------------------------------------------------------------
 
     public List<AiCourseStudioDtos.ReviewStudioChapterDto> loadReviewChapters(UUID versionId) {
+        long reviewLoadStartedNanos = System.nanoTime();
+        long reviewStageStartedNanos = reviewLoadStartedNanos;
         record BaseChapter(
                 UUID id, UUID versionId, UUID lineageId, int order, String title, String summary,
                 List<String> objectives, List<String> topics, Integer minutes,
@@ -610,6 +615,8 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "created_at"),
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
+        log.info("Review Studio query stage=chapters versionId={} rows={} elapsedMs={}", versionId, chapters.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
 
         if (chapters.isEmpty()) {
             return List.of();
@@ -673,6 +680,8 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
         java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioLessonDto>> lessonsByChapter = new java.util.HashMap<>();
+        log.info("Review Studio query stage=lessons-and-materials versionId={} lessons={} materials={} elapsedMs={}", versionId, allLessonRows.size(), allMaterials.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         for (BaseLessonRow l : allLessonRows) {
             lessonsByChapter.computeIfAbsent(l.chapterId(), k -> new java.util.ArrayList<>())
                     .add(new AiCourseStudioDtos.ReviewStudioLessonDto(
@@ -692,6 +701,8 @@ public class AiCourseStudioJdbcRepository {
                 """,
                 (rs, i) -> JdbcRowMappers.mapQuestionOption(rs),
                 versionId);
+        log.info("Review Studio query stage=quiz-options versionId={} rows={} elapsedMs={}", versionId, allOptions.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, List<CourseStudioDtos.QuestionOptionResponse>> optionsByQuestion = new java.util.HashMap<>();
         for (CourseStudioDtos.QuestionOptionResponse opt : allOptions) {
             optionsByQuestion.computeIfAbsent(opt.questionId(), k -> new java.util.ArrayList<>()).add(opt);
@@ -708,6 +719,8 @@ public class AiCourseStudioJdbcRepository {
                 """,
                 (rs, i) -> JdbcRowMappers.mapQuestion(rs, List.of()),
                 versionId);
+        log.info("Review Studio query stage=quiz-questions versionId={} rows={} elapsedMs={}", versionId, allQuestions.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, List<CourseStudioDtos.QuestionResponse>> questionsByAssessment = new java.util.HashMap<>();
         for (CourseStudioDtos.QuestionResponse q : allQuestions) {
             questionsByAssessment.computeIfAbsent(q.assessmentId(), k -> new java.util.ArrayList<>())
@@ -785,6 +798,8 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "created_at"),
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
+        log.info("Review Studio query stage=coding-cases-and-problems versionId={} problems={} testCases={} elapsedMs={}", versionId, allCodingRows.size(), allCodingCases.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         boolean hasAnyValidationSub = allCodingRows.stream()
                 .anyMatch(cp -> cp.lastValSubId() != null || cp.starterValSubId() != null);
         java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto>> valResultsBySubId =
@@ -872,6 +887,8 @@ public class AiCourseStudioJdbcRepository {
                     versionId);
         }
 
+        log.info("Review Studio query stage=coding-validation-history versionId={} hasValidationSubmissions={} elapsedMs={}", versionId, hasAnyValidationSub, elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, AiCourseStudioDtos.ReviewStudioCodingProblemDto> codingById = new java.util.HashMap<>();
         for (BaseCodingRow cp : allCodingRows) {
             List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> problemCases =
@@ -938,6 +955,8 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "created_at"),
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
+        log.info("Review Studio mapping stage=coding-dto versionId={} problems={} elapsedMs={}", versionId, codingById.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioAssessmentDto>> assessmentsByChapter = new java.util.HashMap<>();
         for (BaseAssessmentRow a : allAssessments) {
             AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = a.codingProblemId() == null
@@ -954,13 +973,38 @@ public class AiCourseStudioJdbcRepository {
                             a.reviewedAt(), a.codingProblemId(), cp, questions, a.createdAt(), a.updatedAt()));
         }
 
-        return chapters.stream().map(ch -> new AiCourseStudioDtos.ReviewStudioChapterDto(
+        log.info("Review Studio query stage=assessments versionId={} rows={} elapsedMs={}", versionId, allAssessments.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> result = chapters.stream().map(ch -> new AiCourseStudioDtos.ReviewStudioChapterDto(
                 ch.id(), ch.versionId(), ch.lineageId(), ch.order(), ch.title(), ch.summary(),
                 ch.objectives(), ch.topics(), ch.minutes(), ch.reviewStatus(), ch.reviewNotes(),
                 ch.reviewedAt(),
                 lessonsByChapter.getOrDefault(ch.id(), List.of()),
                 assessmentsByChapter.getOrDefault(ch.id(), List.of()),
                 List.of(), ch.createdAt(), ch.updatedAt())).toList();
+        int lessonContentChars = result.stream().flatMap(ch -> ch.lessons().stream())
+                .mapToInt(l -> l.contentMarkdown() == null ? 0 : l.contentMarkdown().length()).sum();
+        int materialContentChars = result.stream().flatMap(ch -> ch.lessons().stream())
+                .flatMap(l -> l.materials().stream())
+                .mapToInt(m -> m.contentText() == null ? 0 : m.contentText().length()).sum();
+        int questionTextChars = result.stream().flatMap(ch -> ch.assessments().stream())
+                .flatMap(a -> a.questions().stream())
+                .mapToInt(q -> (q.promptMarkdown() == null ? 0 : q.promptMarkdown().length())
+                        + (q.explanationMarkdown() == null ? 0 : q.explanationMarkdown().length())).sum();
+        int codingTextChars = result.stream().flatMap(ch -> ch.assessments().stream())
+                .map(AiCourseStudioDtos.ReviewStudioAssessmentDto::codingProblem).filter(java.util.Objects::nonNull)
+                .mapToInt(cp -> (cp.promptMarkdown() == null ? 0 : cp.promptMarkdown().length())
+                        + (cp.starterCode() == null ? 0 : cp.starterCode().length())
+                        + (cp.referenceSolutionCode() == null ? 0 : cp.referenceSolutionCode().length())).sum();
+        log.info("Review Studio load complete versionId={} chapters={} lessons={} assessments={} lessonContentChars={} materialContentChars={} questionTextChars={} codingTextChars={} totalElapsedMs={}",
+                versionId, result.size(), result.stream().mapToInt(ch -> ch.lessons().size()).sum(),
+                allAssessments.size(), lessonContentChars, materialContentChars, questionTextChars,
+                codingTextChars, elapsedReviewMs(reviewLoadStartedNanos));
+        return result;
+    }
+
+    private static long elapsedReviewMs(long startedNanos) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
     }
 
     private List<AiCourseStudioDtos.ReviewStudioLessonDto> loadReviewLessons(UUID chapterId) {
