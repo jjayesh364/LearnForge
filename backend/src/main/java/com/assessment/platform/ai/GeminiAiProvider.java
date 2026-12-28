@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -33,6 +34,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
@@ -44,6 +46,8 @@ import org.springframework.web.client.RestClient;
 public class GeminiAiProvider implements AiProvider {
 
     public static final String PROVIDER_NAME = "GEMINI";
+    static final long MAX_BACKOFF_MS = 20_000L;
+    static final long MAX_RETRY_AFTER_MS = 30_000L;
     private static final Logger log = LoggerFactory.getLogger(GeminiAiProvider.class);
     private static final Pattern SLIDE_OR_PAGE_SPLIT = Pattern.compile("(?m)(?=^(?:Slide|Page)\\s+\\d+:)");
     private static final Pattern TOKEN_SPLIT = Pattern.compile("[^a-z0-9]+");
@@ -634,6 +638,7 @@ public class GeminiAiProvider implements AiProvider {
 
         AiProviderException lastTransient = null;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            Long retryAfterOverride = null;
             try {
                 String rawBody = restClient.post()
                         .uri(endpoint)
@@ -653,37 +658,50 @@ public class GeminiAiProvider implements AiProvider {
                 SanitizedProviderError err = extractSanitizedProviderError(ex, apiKey);
                 if (code == 429) {
                     Long retryAfter = parseRetryAfterSeconds(ex);
-                    log.warn("Gemini quota/rate limit reached model={} endpoint={} status=429 errorStatus={} providerMessage={}",
-                            model, safeEndpoint, err.errorStatus(), err.message());
+                    log.warn("Gemini quota/rate limit reached model={} endpoint={} status=429 retryAfter={} attempt={} errorStatus={} providerMessage={}",
+                            model, safeEndpoint, retryAfter, attempt + 1, err.errorStatus(), err.message());
+                    if (retryAfter != null && retryAfter > 0 && retryAfter <= (MAX_RETRY_AFTER_MS / 1000L) && attempt < maxRetries) {
+                        retryAfterOverride = retryAfter;
+                        lastTransient = new AiProviderException(
+                                AiProviderException.ErrorCategory.QUOTA_EXCEEDED,
+                                "AI provider quota or rate limit exceeded. Please try again later.",
+                                retryAfter,
+                                null);
+                    } else {
+                        throw new AiProviderException(
+                                AiProviderException.ErrorCategory.QUOTA_EXCEEDED,
+                                "AI provider quota or rate limit exceeded. Please try again later.",
+                                retryAfter,
+                                null);
+                    }
+                } else {
+                    if (code == 401 || code == 403) {
+                        log.warn("Gemini authentication rejected endpoint={} status={} errorStatus={}",
+                                safeEndpoint, code, err.errorStatus());
+                        throw new AiProviderException(
+                                AiProviderException.ErrorCategory.MISCONFIGURED,
+                                "AI provider rejected backend credentials.");
+                    }
+                    if (code == 404) {
+                        log.warn("Gemini model or endpoint not found model={} endpoint={} status=404 errorStatus={} providerMessage={}",
+                                model, safeEndpoint, err.errorStatus(), err.message());
+                        throw new AiProviderException(
+                                AiProviderException.ErrorCategory.MISCONFIGURED,
+                                "Configured AI model '" + model + "' was not found or is unavailable at the Gemini API endpoint.");
+                    }
+                    log.warn("Gemini client error model={} endpoint={} status={} errorStatus={} providerMessage={}",
+                            model, safeEndpoint, code, err.errorStatus(), err.message());
                     throw new AiProviderException(
-                            AiProviderException.ErrorCategory.QUOTA_EXCEEDED,
-                            "AI provider quota or rate limit exceeded. Please try again later.",
-                            retryAfter,
-                            null);
+                            AiProviderException.ErrorCategory.INVALID_RESPONSE,
+                            "AI provider rejected the generation request.");
                 }
-                if (code == 401 || code == 403) {
-                    log.warn("Gemini authentication rejected endpoint={} status={} errorStatus={}",
-                            safeEndpoint, code, err.errorStatus());
-                    throw new AiProviderException(
-                            AiProviderException.ErrorCategory.MISCONFIGURED,
-                            "AI provider rejected backend credentials.");
-                }
-                if (code == 404) {
-                    log.warn("Gemini model or endpoint not found model={} endpoint={} status=404 errorStatus={} providerMessage={}",
-                            model, safeEndpoint, err.errorStatus(), err.message());
-                    throw new AiProviderException(
-                            AiProviderException.ErrorCategory.MISCONFIGURED,
-                            "Configured AI model '" + model + "' was not found or is unavailable at the Gemini API endpoint.");
-                }
-                log.warn("Gemini client error model={} endpoint={} status={} errorStatus={} providerMessage={}",
-                        model, safeEndpoint, code, err.errorStatus(), err.message());
-                throw new AiProviderException(
-                        AiProviderException.ErrorCategory.INVALID_RESPONSE,
-                        "AI provider rejected the generation request.");
             } catch (HttpServerErrorException ex) {
                 int code = ex.getStatusCode().value();
-                log.warn("Gemini transient server error model={} endpoint={} status={} attempt={}",
-                        model, safeEndpoint, code, attempt + 1);
+                SanitizedProviderError err = extractSanitizedProviderError(ex, apiKey);
+                Long retryAfter = parseRetryAfterSeconds(ex);
+                retryAfterOverride = retryAfter;
+                log.warn("Gemini transient server error model={} endpoint={} status={} attempt={} retryAfter={} errorStatus={} providerMessage={}",
+                        model, safeEndpoint, code, attempt + 1, retryAfter, err.errorStatus(), err.message());
                 lastTransient = new AiProviderException(
                         AiProviderException.ErrorCategory.PROVIDER_UNAVAILABLE,
                         "AI provider is temporarily unavailable.");
@@ -704,7 +722,7 @@ public class GeminiAiProvider implements AiProvider {
             }
 
             if (attempt < maxRetries) {
-                sleepBackoff(attempt);
+                sleepBackoff(attempt, retryAfterOverride);
             }
         }
         throw lastTransient != null
@@ -1067,7 +1085,7 @@ public class GeminiAiProvider implements AiProvider {
 
     private record SanitizedProviderError(String errorStatus, String message) {}
 
-    private SanitizedProviderError extractSanitizedProviderError(HttpClientErrorException ex, String apiKey) {
+    private SanitizedProviderError extractSanitizedProviderError(HttpStatusCodeException ex, String apiKey) {
         String rawBody = ex.getResponseBodyAsString();
         if (rawBody == null || rawBody.isBlank()) {
             return new SanitizedProviderError("UNKNOWN", "none");
@@ -1104,7 +1122,7 @@ public class GeminiAiProvider implements AiProvider {
         return redactSecrets(pathOnly, apiKey);
     }
 
-    private static Long parseRetryAfterSeconds(HttpClientErrorException ex) {
+    private static Long parseRetryAfterSeconds(HttpStatusCodeException ex) {
         if (ex.getResponseHeaders() == null) {
             return null;
         }
@@ -1136,9 +1154,19 @@ public class GeminiAiProvider implements AiProvider {
         return false;
     }
 
-    private void sleepBackoff(int attempt) {
-        long base = Math.max(10L, config.getRetryBackoffMs());
-        long delayMs = base * (1L << Math.min(attempt, 4));
+    public static long calculateBackoffMs(long baseBackoffMs, int attempt, Long retryAfterSeconds) {
+        if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+            return Math.min(retryAfterSeconds * 1000L, MAX_RETRY_AFTER_MS);
+        }
+        long base = Math.max(10L, baseBackoffMs);
+        long exp = Math.min(MAX_BACKOFF_MS, base * (1L << Math.min(Math.max(0, attempt), 4)));
+        long jitterBound = Math.max(1L, exp / 4L);
+        long jitter = ThreadLocalRandom.current().nextLong(jitterBound + 1L);
+        return Math.min(MAX_BACKOFF_MS, exp + jitter);
+    }
+
+    private void sleepBackoff(int attempt, Long retryAfterSeconds) {
+        long delayMs = calculateBackoffMs(config.getRetryBackoffMs(), attempt, retryAfterSeconds);
         try {
             Thread.sleep(delayMs);
         } catch (InterruptedException ex) {
