@@ -159,6 +159,41 @@ public class AiCourseStudioJdbcRepository {
                 stage, truncate(message, 500), jobId);
     }
 
+    public int prepareStaleRunningJobForRetry(UUID jobId, String stage, String message, int staleTimeoutSeconds) {
+        int boundedTimeout = Math.max(30, staleTimeoutSeconds);
+        return jdbcTemplate.update("""
+                UPDATE public.ai_generation_jobs
+                SET status = 'RUNNING',
+                    current_stage = ?,
+                    stage_message = ?,
+                    error_category = NULL,
+                    error_message = NULL,
+                    completed_at = NULL,
+                    updated_at = NOW()
+                WHERE id = ?
+                  AND status = 'RUNNING'
+                  AND job_scope = 'FULL_COURSE_DRAFT'
+                  AND updated_at <= NOW() - (? * INTERVAL '1 second')
+                """,
+                stage, truncate(message, 500), jobId, boundedTimeout);
+    }
+
+    public int markOrphanedRunningJobsFailed(String errorMessage) {
+        return jdbcTemplate.update("""
+                UPDATE public.ai_generation_jobs
+                SET status = 'FAILED',
+                    current_stage = 'INTERRUPTED',
+                    stage_message = ?,
+                    error_category = 'SERVER_RESTART',
+                    error_message = ?,
+                    updated_at = NOW()
+                WHERE status = 'RUNNING'
+                  AND job_scope = 'FULL_COURSE_DRAFT'
+                """,
+                truncate(errorMessage, 500),
+                truncate(errorMessage, 1000));
+    }
+
     public record JobRecord(
             UUID id,
             UUID targetCourseVersionId,

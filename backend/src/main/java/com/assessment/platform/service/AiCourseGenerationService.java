@@ -25,13 +25,19 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -59,6 +65,10 @@ public class AiCourseGenerationService {
     private final AuditService auditService;
     private final TransactionTemplate requiresNewTx;
     private final ExecutorService executorService;
+    private final Set<UUID> inFlightJobIds = ConcurrentHashMap.newKeySet();
+
+    @Value("${app.ai.stale-job-timeout-seconds:300}")
+    private int staleJobTimeoutSeconds = 300;
 
     @Autowired
     public AiCourseGenerationService(
@@ -126,9 +136,41 @@ public class AiCourseGenerationService {
         });
     }
 
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverOrphanedJobsOnStartup() {
+        if (aiStudioRepository == null || requiresNewTx == null) {
+            return;
+        }
+        try {
+            Integer marked = requiresNewTx.execute(st ->
+                    aiStudioRepository.markOrphanedRunningJobsFailed(
+                            "Previous generation was interrupted by a server restart; click Retry to resume remaining chapters."));
+            if (marked != null && marked > 0) {
+                log.warn("Recovered orphaned RUNNING AI course generation jobs on startup count={}", marked);
+            }
+        } catch (DataAccessException ex) {
+            log.debug("Skipping orphaned AI job startup cleanup: {}", ex.getClass().getSimpleName());
+        }
+    }
+
     @PreDestroy
     public void shutdownExecutor() {
         executorService.shutdownNow();
+        if (aiStudioRepository == null || requiresNewTx == null) {
+            return;
+        }
+        for (UUID jobId : List.copyOf(inFlightJobIds)) {
+            try {
+                requiresNewTx.executeWithoutResult(st ->
+                        aiStudioRepository.markJobFailed(
+                                jobId,
+                                "INTERRUPTED",
+                                "SERVER_RESTART",
+                                "Generation interrupted by server shutdown; click Retry to resume remaining chapters."));
+            } catch (Exception ex) {
+                log.debug("Failed to mark in-flight AI job FAILED on shutdown jobId={}", jobId, ex);
+            }
+        }
     }
 
     public AiCourseStudioDtos.AiCourseGenerationStatusResponse startFullCourseGeneration(
@@ -349,19 +391,34 @@ public class AiCourseGenerationService {
             throw new ResourceConflictException(
                     "Only full course generation jobs can be retried (job scope is " + current.jobScope() + ").");
         }
-        if (!"FAILED".equals(current.status())) {
+        if (!"FAILED".equals(current.status()) && !"RUNNING".equals(current.status())) {
             throw new ResourceConflictException(
-                    "Only FAILED course generation jobs can be retried (current status is " + current.status() + ").");
+                    "Only FAILED or stale RUNNING course generation jobs can be retried (current status is "
+                            + current.status() + ").");
+        }
+        if (inFlightJobIds.contains(jobId)) {
+            throw new ResourceConflictException(
+                    "Course generation job is currently executing in this backend instance.");
         }
         checkRateLimit(current.courseId(), adminUserId, ipAddress);
-        Integer updated = requiresNewTx.execute(status ->
-                aiStudioRepository.prepareJobForRetry(
-                        jobId, "IDENTIFYING_UNITS", "Resuming course generation cleanly..."));
+        Integer updated = requiresNewTx.execute(status -> "FAILED".equals(current.status())
+                ? aiStudioRepository.prepareJobForRetry(
+                        jobId,
+                        "IDENTIFYING_UNITS",
+                        "Resuming course generation cleanly...")
+                : aiStudioRepository.prepareStaleRunningJobForRetry(
+                        jobId,
+                        "IDENTIFYING_UNITS",
+                        "Resuming course generation cleanly...",
+                        staleJobTimeoutSeconds));
         if (updated == null || updated != 1) {
             AiCourseStudioDtos.AiCourseGenerationStatusResponse latest = getJobStatus(jobId);
-            throw new ResourceConflictException(
-                    "Course generation job could not be retried because its current status is "
-                            + latest.status() + ".");
+            String reason = "RUNNING".equals(latest.status())
+                    ? "Course generation job is still RUNNING (retry is allowed if no progress occurs for "
+                            + staleJobTimeoutSeconds + "s)."
+                    : "Course generation job could not be retried because its current status is "
+                            + latest.status() + ".";
+            throw new ResourceConflictException(reason);
         }
         AiCourseStudioDtos.AiCourseGenerationStatusResponse prepared = getJobStatus(jobId);
         executorService.submit(() -> executeFullCourseGeneration(jobId, adminUserId, ipAddress));
@@ -543,6 +600,10 @@ public class AiCourseGenerationService {
     }
 
     public void executeFullCourseGeneration(UUID jobId, UUID adminUserId, String ipAddress) {
+        if (!inFlightJobIds.add(jobId)) {
+            log.warn("Skipping duplicate AI course generation execution jobId={}", jobId);
+            return;
+        }
         String activeStage = "READING_SYLLABUS";
         try {
             AiCourseStudioJdbcRepository.JobRecord job = aiStudioRepository.findJobRecord(jobId)
@@ -578,8 +639,12 @@ public class AiCourseGenerationService {
                     job.useUploadedDocuments(),
                     job.useOnlineMaterials());
 
+            log.info("AI course blueprint generation started jobId={} courseId={}", jobId, course.id());
+            long blueprintStartMs = System.currentTimeMillis();
             AiProposalDtos.CourseBlueprintSpec blueprint = aiProvider.generateCourseBlueprint(blueprintCtx);
             int planned = blueprint.chapters().size();
+            log.info("AI course blueprint generation completed jobId={} chaptersPlanned={} elapsedMs={}",
+                    jobId, planned, System.currentTimeMillis() - blueprintStartMs);
 
             List<UUID> chapterIds = requiresNewTx.execute(st -> {
                 List<UUID> ids = new ArrayList<>();
@@ -645,7 +710,12 @@ public class AiCourseGenerationService {
                         DEFAULT_MCQ_COUNT_PER_CHAPTER,
                         null);
 
+                log.info("AI chapter generation started jobId={} chapterOrder={}/{} chapterId={} title={}",
+                        jobId, currentIdx, planned, chapterId, ch.title());
+                long chapterStartMs = System.currentTimeMillis();
                 AiProposalDtos.ChapterContentSpec content = aiProvider.generateChapterContent(chCtx);
+                log.info("AI chapter generation completed jobId={} chapterOrder={}/{} chapterId={} elapsedMs={}",
+                        jobId, currentIdx, planned, chapterId, System.currentTimeMillis() - chapterStartMs);
 
                 activeStage = "VALIDATING_GENERATED_CONTENT";
                 UUID probId = requiresNewTx.execute(st -> {
@@ -715,7 +785,10 @@ public class AiCourseGenerationService {
                     jobId.toString(),
                     Map.of("stage", failStage, "category", ex.getCategory().name()),
                     ipAddress);
-        } catch (Exception ex) {
+        } catch (VirtualMachineError fatal) {
+            log.error("Fatal JVM error during AI course generation jobId={} stage={}", jobId, activeStage, fatal);
+            throw fatal;
+        } catch (Throwable ex) {
             log.warn("Unexpected AI course generation failure jobId={} stage={}", jobId, activeStage, ex);
             final String failStage = activeStage;
             requiresNewTx.executeWithoutResult(st ->
@@ -729,6 +802,8 @@ public class AiCourseGenerationService {
                     jobId.toString(),
                     Map.of("stage", failStage, "category", "UNEXPECTED_ERROR"),
                     ipAddress);
+        } finally {
+            inFlightJobIds.remove(jobId);
         }
     }
 

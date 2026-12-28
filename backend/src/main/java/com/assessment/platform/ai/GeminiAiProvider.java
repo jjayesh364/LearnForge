@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -78,10 +78,8 @@ public class GeminiAiProvider implements AiProvider {
     public static RestClient buildDefaultRestClient(AiProviderProperties.Gemini config) {
         int connectTimeoutMs = Math.max(500, config.getConnectTimeoutMs());
         int requestTimeoutMs = Math.max(1000, config.getRequestTimeoutMs());
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(connectTimeoutMs))
-                .build();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(requestTimeoutMs));
         return RestClient.builder()
                 .requestFactory(factory)
@@ -697,11 +695,12 @@ public class GeminiAiProvider implements AiProvider {
                         timeout ? AiProviderException.ErrorCategory.TIMEOUT : AiProviderException.ErrorCategory.PROVIDER_UNAVAILABLE,
                         timeout ? "AI provider request timed out." : "Unable to reach AI provider.");
             } catch (RuntimeException ex) {
-                log.warn("Unexpected Gemini client failure model={} reason={}",
-                        model, redactSecrets(ex.getMessage(), apiKey));
+                boolean timeout = isTimeoutException(ex);
+                log.warn("Unexpected Gemini client failure model={} timeout={} reason={}",
+                        model, timeout, redactSecrets(ex.getMessage(), apiKey));
                 throw new AiProviderException(
-                        AiProviderException.ErrorCategory.PROVIDER_UNAVAILABLE,
-                        "AI generation failed due to an unexpected provider error.");
+                        timeout ? AiProviderException.ErrorCategory.TIMEOUT : AiProviderException.ErrorCategory.PROVIDER_UNAVAILABLE,
+                        timeout ? "AI provider request timed out." : "AI generation failed due to an unexpected provider error.");
             }
 
             if (attempt < maxRetries) {

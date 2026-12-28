@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AiProviderProperties {
 
     private String provider = "gemini";
+    private int staleJobTimeoutSeconds = 300;
     private Gemini gemini = new Gemini();
     private RateLimit rateLimit = new RateLimit();
 
@@ -15,6 +16,14 @@ public class AiProviderProperties {
 
     public void setProvider(String provider) {
         this.provider = provider;
+    }
+
+    public int getStaleJobTimeoutSeconds() {
+        return staleJobTimeoutSeconds;
+    }
+
+    public void setStaleJobTimeoutSeconds(int staleJobTimeoutSeconds) {
+        this.staleJobTimeoutSeconds = staleJobTimeoutSeconds;
     }
 
     public Gemini getGemini() {
@@ -38,7 +47,7 @@ public class AiProviderProperties {
         private String baseUrl = "https://generativelanguage.googleapis.com";
         private String model = "gemini-3.5-flash-lite";
         private int connectTimeoutMs = 5000;
-        private int requestTimeoutMs = 30000;
+        private int requestTimeoutMs = 90000;
         private int maxRetries = 2;
         private long retryBackoffMs = 250L;
         private int maxOutputTokens = 4096;
