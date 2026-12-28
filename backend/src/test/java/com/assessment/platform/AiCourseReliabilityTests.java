@@ -375,9 +375,13 @@ class AiCourseReliabilityTests {
                 new CourseStudioDtos.CourseSummaryResponse(
                         courseId, "CSC2104", "OOP", "Desc", adminId, "AI_GENERATED", "ACTIVE",
                         Instant.now(), Instant.now(), 1, 1, "DRAFT")));
-        when(curriculumRepo.listChapters(versionId)).thenReturn(List.of(
-                new CourseStudioDtos.ChapterResponse(ch1Id, versionId, ch1Id, 1, "Persisted Ch 1", "Sum 1", Instant.now(), Instant.now()),
-                new CourseStudioDtos.ChapterResponse(ch2Id, versionId, ch2Id, 2, "Persisted Ch 2", "Sum 2", Instant.now(), Instant.now())));
+        when(aiStudioRepo.listPersistedBlueprintChapters(versionId)).thenReturn(List.of(
+                new AiCourseStudioJdbcRepository.PersistedBlueprintChapter(
+                        ch1Id, 1, "Persisted Ch 1", "Orig Sum 1",
+                        List.of("Orig Obj 1"), List.of("Orig Topic 1"), 45),
+                new AiCourseStudioJdbcRepository.PersistedBlueprintChapter(
+                        ch2Id, 2, "Persisted Ch 2", "Orig Sum 2",
+                        List.of("Orig Obj 2A", "Orig Obj 2B"), List.of("Orig Topic 2A", "Orig Topic 2B"), 120)));
         when(aiStudioRepo.chapterHasGeneratedContent(ch1Id)).thenReturn(true);
         when(aiStudioRepo.chapterHasGeneratedContent(ch2Id)).thenReturn(false);
 
@@ -408,7 +412,15 @@ class AiCourseReliabilityTests {
 
         verify(aiProvider, never()).generateCourseBlueprint(any());
         verify(aiStudioRepo, never()).insertAiChapterIfAbsent(any(), anyInt(), any(), any(), any(), any(), anyInt());
-        verify(aiProvider, times(1)).generateChapterContent(any());
+        org.mockito.ArgumentCaptor<AiProposalDtos.ChapterGenerationContext> ctxCaptor =
+                org.mockito.ArgumentCaptor.forClass(AiProposalDtos.ChapterGenerationContext.class);
+        verify(aiProvider, times(1)).generateChapterContent(ctxCaptor.capture());
+        AiProposalDtos.BlueprintChapterPayload usedCh2 = ctxCaptor.getValue().targetChapter();
+        assertThat(usedCh2.title()).isEqualTo("Persisted Ch 2");
+        assertThat(usedCh2.summary()).isEqualTo("Orig Sum 2");
+        assertThat(usedCh2.learningObjectives()).containsExactly("Orig Obj 2A", "Orig Obj 2B");
+        assertThat(usedCh2.topicsCovered()).containsExactly("Orig Topic 2A", "Orig Topic 2B");
+        assertThat(usedCh2.estimatedLearningMinutes()).isEqualTo(120);
         verify(aiStudioRepo, never()).insertAiLesson(eq(ch1Id), anyInt(), any(), any(), any());
         verify(aiStudioRepo).updateJobProgress(eq(jobId), eq("COMPLETED"), eq("PREPARING_REVIEW_STUDIO"), anyString(), eq(2), eq(2));
     }

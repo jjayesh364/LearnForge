@@ -639,27 +639,27 @@ public class AiCourseGenerationService {
                     job.useUploadedDocuments(),
                     job.useOnlineMaterials());
 
-            List<CourseStudioDtos.ChapterResponse> existingChapters =
-                    curriculumRepository.listChapters(job.targetCourseVersionId());
+            List<AiCourseStudioJdbcRepository.PersistedBlueprintChapter> existingChapters =
+                    aiStudioRepository.listPersistedBlueprintChapters(job.targetCourseVersionId());
             final AiProposalDtos.CourseBlueprintSpec blueprint;
             final List<UUID> chapterIds;
             final int planned;
 
             if (existingChapters != null && !existingChapters.isEmpty()) {
-                List<CourseStudioDtos.ChapterResponse> orderedExisting = existingChapters.stream()
-                        .sorted(java.util.Comparator.comparingInt(CourseStudioDtos.ChapterResponse::chapterOrder))
+                List<AiCourseStudioJdbcRepository.PersistedBlueprintChapter> orderedExisting = existingChapters.stream()
+                        .sorted(java.util.Comparator.comparingInt(AiCourseStudioJdbcRepository.PersistedBlueprintChapter::chapterOrder))
                         .toList();
                 List<AiProposalDtos.BlueprintChapterPayload> reusedPayloads = new ArrayList<>(orderedExisting.size());
                 List<UUID> reusedIds = new ArrayList<>(orderedExisting.size());
-                for (CourseStudioDtos.ChapterResponse existing : orderedExisting) {
+                for (AiCourseStudioJdbcRepository.PersistedBlueprintChapter existing : orderedExisting) {
                     reusedIds.add(existing.id());
                     reusedPayloads.add(new AiProposalDtos.BlueprintChapterPayload(
                             existing.chapterOrder(),
                             existing.title(),
-                            existing.summary() != null ? existing.summary() : existing.title(),
-                            List.of("Understand and apply " + existing.title()),
-                            List.of(existing.title()),
-                            90,
+                            existing.summary(),
+                            existing.learningObjectives(),
+                            existing.topicsCovered(),
+                            existing.estimatedLearningMinutes(),
                             "Chapter " + existing.chapterOrder()));
                 }
                 blueprint = new AiProposalDtos.CourseBlueprintSpec(reusedPayloads);
