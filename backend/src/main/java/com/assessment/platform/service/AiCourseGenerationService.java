@@ -639,31 +639,65 @@ public class AiCourseGenerationService {
                     job.useUploadedDocuments(),
                     job.useOnlineMaterials());
 
-            log.info("AI course blueprint generation started jobId={} courseId={}", jobId, course.id());
-            long blueprintStartMs = System.currentTimeMillis();
-            AiProposalDtos.CourseBlueprintSpec blueprint = aiProvider.generateCourseBlueprint(blueprintCtx);
-            int planned = blueprint.chapters().size();
-            log.info("AI course blueprint generation completed jobId={} chaptersPlanned={} elapsedMs={}",
-                    jobId, planned, System.currentTimeMillis() - blueprintStartMs);
+            List<AiCourseStudioJdbcRepository.PersistedBlueprintChapter> existingChapters =
+                    aiStudioRepository.listPersistedBlueprintChapters(job.targetCourseVersionId());
+            final AiProposalDtos.CourseBlueprintSpec blueprint;
+            final List<UUID> chapterIds;
+            final int planned;
 
-            List<UUID> chapterIds = requiresNewTx.execute(st -> {
-                List<UUID> ids = new ArrayList<>();
-                for (AiProposalDtos.BlueprintChapterPayload ch : blueprint.chapters()) {
-                    ids.add(aiStudioRepository.insertAiChapterIfAbsent(
-                            job.targetCourseVersionId(),
-                            ch.chapterOrder(),
-                            ch.title(),
-                            ch.summary(),
-                            ch.learningObjectives(),
-                            ch.topicsCovered(),
-                            ch.estimatedLearningMinutes()));
+            if (existingChapters != null && !existingChapters.isEmpty()) {
+                List<AiCourseStudioJdbcRepository.PersistedBlueprintChapter> orderedExisting = existingChapters.stream()
+                        .sorted(java.util.Comparator.comparingInt(AiCourseStudioJdbcRepository.PersistedBlueprintChapter::chapterOrder))
+                        .toList();
+                List<AiProposalDtos.BlueprintChapterPayload> reusedPayloads = new ArrayList<>(orderedExisting.size());
+                List<UUID> reusedIds = new ArrayList<>(orderedExisting.size());
+                for (AiCourseStudioJdbcRepository.PersistedBlueprintChapter existing : orderedExisting) {
+                    reusedIds.add(existing.id());
+                    reusedPayloads.add(new AiProposalDtos.BlueprintChapterPayload(
+                            existing.chapterOrder(),
+                            existing.title(),
+                            existing.summary(),
+                            existing.learningObjectives(),
+                            existing.topicsCovered(),
+                            existing.estimatedLearningMinutes(),
+                            "Chapter " + existing.chapterOrder()));
                 }
-                aiStudioRepository.updateJobProgress(
+                blueprint = new AiProposalDtos.CourseBlueprintSpec(reusedPayloads);
+                chapterIds = reusedIds;
+                planned = reusedPayloads.size();
+                log.info("Reusing existing persisted chapter blueprint jobId={} courseVersionId={} chapters={}",
+                        jobId, job.targetCourseVersionId(), planned);
+                requiresNewTx.executeWithoutResult(st -> aiStudioRepository.updateJobProgress(
                         jobId, "RUNNING", "GENERATING_LESSONS",
-                        "Structured " + planned + " chapters. Generating lessons, quizzes, and coding labs...",
-                        planned, 0);
-                return ids;
-            });
+                        "Reusing persisted " + planned + "-chapter blueprint and resuming incomplete chapters...",
+                        planned, 0));
+            } else {
+                log.info("AI course blueprint generation started jobId={} courseId={}", jobId, course.id());
+                long blueprintStartMs = System.currentTimeMillis();
+                blueprint = aiProvider.generateCourseBlueprint(blueprintCtx);
+                planned = blueprint.chapters().size();
+                log.info("AI course blueprint generation completed jobId={} chaptersPlanned={} elapsedMs={}",
+                        jobId, planned, System.currentTimeMillis() - blueprintStartMs);
+
+                chapterIds = requiresNewTx.execute(st -> {
+                    List<UUID> ids = new ArrayList<>();
+                    for (AiProposalDtos.BlueprintChapterPayload ch : blueprint.chapters()) {
+                        ids.add(aiStudioRepository.insertAiChapterIfAbsent(
+                                job.targetCourseVersionId(),
+                                ch.chapterOrder(),
+                                ch.title(),
+                                ch.summary(),
+                                ch.learningObjectives(),
+                                ch.topicsCovered(),
+                                ch.estimatedLearningMinutes()));
+                    }
+                    aiStudioRepository.updateJobProgress(
+                            jobId, "RUNNING", "GENERATING_LESSONS",
+                            "Structured " + planned + " chapters. Generating lessons, quizzes, and coding labs...",
+                            planned, 0);
+                    return ids;
+                });
+            }
 
             List<String> allTitles = blueprint.chapters().stream()
                     .map(AiProposalDtos.BlueprintChapterPayload::title)

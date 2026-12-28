@@ -48,8 +48,8 @@ public class AiProviderProperties {
         private String model = "gemini-3.5-flash-lite";
         private int connectTimeoutMs = 5000;
         private int requestTimeoutMs = 90000;
-        private int maxRetries = 2;
-        private long retryBackoffMs = 250L;
+        private int maxRetries = 4;
+        private long retryBackoffMs = 2000L;
         private int maxOutputTokens = 4096;
         private double temperature = 0.2d;
         private int maxStudyMaterialPromptChars = 24_000;

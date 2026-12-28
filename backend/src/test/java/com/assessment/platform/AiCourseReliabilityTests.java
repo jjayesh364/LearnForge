@@ -33,6 +33,7 @@ import com.assessment.platform.service.AiCourseGenerationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -100,6 +102,8 @@ class AiCourseReliabilityTests {
         AiProviderProperties props = new AiProviderProperties();
         assertThat(props.getStaleJobTimeoutSeconds()).isEqualTo(300);
         assertThat(props.getGemini().getRequestTimeoutMs()).isEqualTo(90_000);
+        assertThat(props.getGemini().getMaxRetries()).isEqualTo(4);
+        assertThat(props.getGemini().getRetryBackoffMs()).isEqualTo(2000L);
     }
 
     @Test
@@ -277,5 +281,147 @@ class AiCourseReliabilityTests {
 
         AiProposalDtos.RichCodingAssessmentPayload validated = AiProposalValidator.validateRichCodingAssessment(valid);
         assertThat(validated.title()).isEqualTo("Sum Two Numbers");
+    }
+
+    @Test
+    void exponentialBackoffAndJitterAreBoundedAndHonorRetryAfter() {
+        for (int attempt = 0; attempt <= 5; attempt++) {
+            long delay = GeminiAiProvider.calculateBackoffMs(2000L, attempt, null);
+            long minExpected = Math.min(20_000L, 2000L * (1L << Math.min(attempt, 4)));
+            assertThat(delay).isBetween(minExpected, 20_000L);
+        }
+        assertThat(GeminiAiProvider.calculateBackoffMs(2000L, 0, 5L)).isEqualTo(5000L);
+        assertThat(GeminiAiProvider.calculateBackoffMs(2000L, 0, 45L)).isEqualTo(30_000L);
+        assertThat(GeminiAiProvider.calculateBackoffMs(2000L, 0, 0L)).isBetween(2000L, 2500L);
+    }
+
+    @Test
+    void geminiRetries503WithInvalidOrValidRetryAfterAndTransient429() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        String okBundle = mapper.writeValueAsString(java.util.Map.of(
+                "candidates", List.of(java.util.Map.of(
+                        "content", java.util.Map.of(
+                                "parts", List.of(java.util.Map.of("text",
+                                        "{\"chapters\":[{\"title\":\"Ch1\",\"chapterOrder\":1,\"summary\":\"Sum\",\"learningObjectives\":[\"Obj\"]}]}")))))));
+
+        AtomicInteger calls = new AtomicInteger(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) {
+                exchange.getResponseHeaders().add("Retry-After", "not-a-number");
+                exchange.sendResponseHeaders(503, -1);
+            } else if (n == 2) {
+                exchange.getResponseHeaders().add("Retry-After", "1");
+                exchange.sendResponseHeaders(429, -1);
+            } else {
+                byte[] resp = okBundle.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, resp.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(resp);
+                }
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            AiProviderProperties.Gemini cfg = new AiProviderProperties.Gemini();
+            cfg.setApiKey("test-key");
+            cfg.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            cfg.setMaxRetries(4);
+            cfg.setRetryBackoffMs(20L);
+
+            GeminiAiProvider provider = new GeminiAiProvider(cfg, mapper);
+            AiProposalDtos.CourseProposalSpec res = provider.generateCourseProposals(
+                    new AiProposalDtos.AiGenerationContext(UUID.randomUUID(), "CSC2104", "OOP", "SYLLABUS_TEXT", "OOP", "OOP", 1));
+            assertThat(calls.get()).isEqualTo(3);
+            assertThat(res.chapters()).hasSize(1);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void resumeReusesExistingPersistedBlueprintAndSkipsCompletedChaptersWithoutDuplicating() {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        SyllabusDocumentExtractionService extraction = mock(SyllabusDocumentExtractionService.class);
+        AiProvider aiProvider = mock(AiProvider.class);
+        AuditService auditService = mock(AuditService.class);
+
+        AiCourseGenerationService service = new AiCourseGenerationService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo, codingVal,
+                extraction, new SyllabusDocumentProperties(), aiProvider,
+                new AiRateLimiter(10, 60, 60, 100, Clock.fixed(Instant.parse("2026-12-28T18:00:00Z"), ZoneOffset.UTC)),
+                auditService, noopTxManager(), mock(ExecutorService.class));
+
+        UUID jobId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID courseId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID ch1Id = UUID.randomUUID();
+        UUID ch2Id = UUID.randomUUID();
+
+        when(aiStudioRepo.findJobRecord(jobId)).thenReturn(Optional.of(sampleJob(jobId, versionId, courseId, "RUNNING")));
+        when(aiStudioRepo.listJobSources(jobId)).thenReturn(List.of(
+                new AiCourseStudioJdbcRepository.JobSourceRecord(
+                        UUID.randomUUID(), 1, "SYLLABUS", "PDF_UPLOAD", "syllabus.pdf",
+                        "CSC2104", "sha", 2, 100, "Unit 1\nUnit 2", List.of(), List.of(), Instant.now())));
+        when(courseRepo.findCourseById(courseId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseSummaryResponse(
+                        courseId, "CSC2104", "OOP", "Desc", adminId, "AI_GENERATED", "ACTIVE",
+                        Instant.now(), Instant.now(), 1, 1, "DRAFT")));
+        when(aiStudioRepo.listPersistedBlueprintChapters(versionId)).thenReturn(List.of(
+                new AiCourseStudioJdbcRepository.PersistedBlueprintChapter(
+                        ch1Id, 1, "Persisted Ch 1", "Orig Sum 1",
+                        List.of("Orig Obj 1"), List.of("Orig Topic 1"), 45),
+                new AiCourseStudioJdbcRepository.PersistedBlueprintChapter(
+                        ch2Id, 2, "Persisted Ch 2", "Orig Sum 2",
+                        List.of("Orig Obj 2A", "Orig Obj 2B"), List.of("Orig Topic 2A", "Orig Topic 2B"), 120)));
+        when(aiStudioRepo.chapterHasGeneratedContent(ch1Id)).thenReturn(true);
+        when(aiStudioRepo.chapterHasGeneratedContent(ch2Id)).thenReturn(false);
+
+        AiProposalDtos.ChapterContentSpec ch2Content = new AiProposalDtos.ChapterContentSpec(
+                List.of(new AiProposalDtos.RichLessonPayload("L1", "Content", List.of("Obj"), List.of())),
+                List.of(new AiProposalDtos.McqProposalPayload(
+                        "SINGLE_CHOICE", "Q?",
+                        List.of(
+                                new AiProposalDtos.McqOptionPayload("A", true),
+                                new AiProposalDtos.McqOptionPayload("B", false),
+                                new AiProposalDtos.McqOptionPayload("C", false),
+                                new AiProposalDtos.McqOptionPayload("D", false)),
+                        false, "Exp", "EASY", "OOP", BigDecimal.TEN)),
+                new AiProposalDtos.RichCodingAssessmentPayload(
+                        "Lab", "Prompt", "In", "Out", "Constraints", "MEDIUM",
+                        "public class Main { public static void main(String[] args) {} }",
+                        "public class Main { public static void main(String[] args) {} }",
+                        70, 2000, 256,
+                        List.of(new AiProposalDtos.CodingTestCasePayload("1", "1", 50)),
+                        List.of(new AiProposalDtos.CodingTestCasePayload("2", "2", 50))));
+        when(aiProvider.generateChapterContent(any())).thenReturn(ch2Content);
+        when(aiStudioRepo.insertAiLesson(eq(ch2Id), anyInt(), any(), any(), any())).thenReturn(UUID.randomUUID());
+        when(aiStudioRepo.insertAiAssessment(eq(versionId), eq(ch2Id), any(), any(), any(), anyInt(), any())).thenReturn(UUID.randomUUID());
+        when(aiStudioRepo.insertAiCodingProblem(eq(ch2Id), any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), any()))
+                .thenReturn(UUID.randomUUID());
+
+        service.executeFullCourseGeneration(jobId, adminId, "127.0.0.1");
+
+        verify(aiProvider, never()).generateCourseBlueprint(any());
+        verify(aiStudioRepo, never()).insertAiChapterIfAbsent(any(), anyInt(), any(), any(), any(), any(), anyInt());
+        org.mockito.ArgumentCaptor<AiProposalDtos.ChapterGenerationContext> ctxCaptor =
+                org.mockito.ArgumentCaptor.forClass(AiProposalDtos.ChapterGenerationContext.class);
+        verify(aiProvider, times(1)).generateChapterContent(ctxCaptor.capture());
+        AiProposalDtos.BlueprintChapterPayload usedCh2 = ctxCaptor.getValue().targetChapter();
+        assertThat(usedCh2.title()).isEqualTo("Persisted Ch 2");
+        assertThat(usedCh2.summary()).isEqualTo("Orig Sum 2");
+        assertThat(usedCh2.learningObjectives()).containsExactly("Orig Obj 2A", "Orig Obj 2B");
+        assertThat(usedCh2.topicsCovered()).containsExactly("Orig Topic 2A", "Orig Topic 2B");
+        assertThat(usedCh2.estimatedLearningMinutes()).isEqualTo(120);
+        verify(aiStudioRepo, never()).insertAiLesson(eq(ch1Id), anyInt(), any(), any(), any());
+        verify(aiStudioRepo).updateJobProgress(eq(jobId), eq("COMPLETED"), eq("PREPARING_REVIEW_STUDIO"), anyString(), eq(2), eq(2));
     }
 }

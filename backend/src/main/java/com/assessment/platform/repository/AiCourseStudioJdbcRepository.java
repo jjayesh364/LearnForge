@@ -349,6 +349,41 @@ public class AiCourseStudioJdbcRepository {
     // Chapter / Lesson / Material / Assessment / Coding Persistence
     // -------------------------------------------------------------------------
 
+    public record PersistedBlueprintChapter(
+            UUID id,
+            int chapterOrder,
+            String title,
+            String summary,
+            List<String> learningObjectives,
+            List<String> topicsCovered,
+            Integer estimatedLearningMinutes) {
+    }
+
+    public List<PersistedBlueprintChapter> listPersistedBlueprintChapters(UUID versionId) {
+        return jdbcTemplate.query("""
+                SELECT id, chapter_order, title, summary,
+                       learning_objectives::text AS objectives_text,
+                       topics_covered::text AS topics_text,
+                       estimated_learning_minutes
+                FROM public.chapters
+                WHERE course_version_id = ?
+                ORDER BY chapter_order ASC
+                """,
+                (rs, rowNum) -> {
+                    int mins = rs.getInt("estimated_learning_minutes");
+                    Integer estimatedMinutes = rs.wasNull() ? null : mins;
+                    return new PersistedBlueprintChapter(
+                            rs.getObject("id", UUID.class),
+                            rs.getInt("chapter_order"),
+                            rs.getString("title"),
+                            rs.getString("summary"),
+                            fromJsonList(rs.getString("objectives_text")),
+                            fromJsonList(rs.getString("topics_text")),
+                            estimatedMinutes);
+                },
+                versionId);
+    }
+
     public UUID insertAiChapterIfAbsent(
             UUID versionId,
             int chapterOrder,
