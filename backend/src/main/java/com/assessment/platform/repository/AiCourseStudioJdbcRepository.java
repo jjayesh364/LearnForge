@@ -291,6 +291,34 @@ public class AiCourseStudioJdbcRepository {
         return rows.stream().findFirst();
     }
 
+    public List<JobSourceRecord> listJobSourceSummaries(UUID jobId) {
+        return jdbcTemplate.query("""
+                SELECT id, source_order, source_role, source_type, sanitized_filename, source_title,
+                       file_sha256, unit_count, extracted_char_count,
+                       unit_boundaries_json::text AS boundaries_text,
+                       warnings_json::text AS warnings_text,
+                       created_at
+                FROM public.ai_generation_job_sources
+                WHERE job_id = ?
+                ORDER BY source_order ASC
+                """,
+                (rs, i) -> new JobSourceRecord(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        rs.getInt("source_order"),
+                        rs.getString("source_role"),
+                        rs.getString("source_type"),
+                        rs.getString("sanitized_filename"),
+                        rs.getString("source_title"),
+                        rs.getString("file_sha256"),
+                        rs.getInt("unit_count"),
+                        rs.getInt("extracted_char_count"),
+                        null,
+                        fromJsonList(rs.getString("boundaries_text")),
+                        fromJsonList(rs.getString("warnings_text")),
+                        JdbcRowMappers.toInstant(rs, "created_at")),
+                jobId);
+    }
+
     public List<JobSourceRecord> listJobSources(UUID jobId) {
         return jdbcTemplate.query("""
                 SELECT id, source_order, source_role, source_type, sanitized_filename, source_title,
@@ -583,14 +611,356 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
 
-        return chapters.stream().map(ch -> {
-            List<AiCourseStudioDtos.ReviewStudioLessonDto> lessons = loadReviewLessons(ch.id());
-            List<AiCourseStudioDtos.ReviewStudioAssessmentDto> assessments = loadReviewAssessments(ch.id());
-            return new AiCourseStudioDtos.ReviewStudioChapterDto(
-                    ch.id(), ch.versionId(), ch.lineageId(), ch.order(), ch.title(), ch.summary(),
-                    ch.objectives(), ch.topics(), ch.minutes(), ch.reviewStatus(), ch.reviewNotes(),
-                    ch.reviewedAt(), lessons, assessments, List.of(), ch.createdAt(), ch.updatedAt());
-        }).toList();
+        if (chapters.isEmpty()) {
+            return List.of();
+        }
+
+        // Batch-load all child entities for this version to avoid N+1 queries over remote PostgreSQL.
+        List<AiCourseStudioDtos.ReviewStudioMaterialDto> allMaterials = jdbcTemplate.query("""
+                SELECT lm.id, lm.lesson_id, lm.material_order, lm.material_type, lm.title, lm.content_url,
+                       lm.content_text, lm.source_filename, lm.source_reference, lm.verification_status,
+                       lm.created_at, lm.updated_at
+                FROM public.learning_materials lm
+                JOIN public.lessons l ON l.id = lm.lesson_id
+                JOIN public.chapters ch ON ch.id = l.chapter_id
+                WHERE ch.course_version_id = ?
+                ORDER BY lm.lesson_id, lm.material_order ASC
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioMaterialDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "lesson_id"),
+                        rs.getInt("material_order"),
+                        rs.getString("material_type"),
+                        rs.getString("title"),
+                        rs.getString("content_url"),
+                        rs.getString("content_text"),
+                        rs.getString("source_filename"),
+                        rs.getString("source_reference"),
+                        rs.getString("verification_status"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                versionId);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioMaterialDto>> materialsByLesson = new java.util.HashMap<>();
+        for (AiCourseStudioDtos.ReviewStudioMaterialDto mat : allMaterials) {
+            materialsByLesson.computeIfAbsent(mat.lessonId(), k -> new java.util.ArrayList<>()).add(mat);
+        }
+
+        record BaseLessonRow(
+                UUID id, UUID chapterId, int order, String title, String contentMarkdown,
+                List<String> objectives, String reviewStatus, String reviewNotes, Instant reviewedAt,
+                Instant createdAt, Instant updatedAt) {
+        }
+        List<BaseLessonRow> allLessonRows = jdbcTemplate.query("""
+                SELECT l.id, l.chapter_id, l.lesson_order, l.title, l.content_markdown,
+                       l.learning_objectives::text AS objectives_text,
+                       l.review_status, l.review_notes, l.reviewed_at, l.created_at, l.updated_at
+                FROM public.lessons l
+                JOIN public.chapters ch ON ch.id = l.chapter_id
+                WHERE ch.course_version_id = ?
+                ORDER BY l.chapter_id, l.lesson_order ASC
+                """,
+                (rs, i) -> new BaseLessonRow(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "chapter_id"),
+                        rs.getInt("lesson_order"),
+                        rs.getString("title"),
+                        rs.getString("content_markdown"),
+                        fromJsonList(rs.getString("objectives_text")),
+                        rs.getString("review_status"),
+                        rs.getString("review_notes"),
+                        JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                versionId);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioLessonDto>> lessonsByChapter = new java.util.HashMap<>();
+        for (BaseLessonRow l : allLessonRows) {
+            lessonsByChapter.computeIfAbsent(l.chapterId(), k -> new java.util.ArrayList<>())
+                    .add(new AiCourseStudioDtos.ReviewStudioLessonDto(
+                            l.id(), l.chapterId(), l.order(), l.title(), l.contentMarkdown(),
+                            l.objectives(), l.reviewStatus(), l.reviewNotes(), l.reviewedAt(),
+                            materialsByLesson.getOrDefault(l.id(), List.of()), l.createdAt(), l.updatedAt()));
+        }
+
+        List<CourseStudioDtos.QuestionOptionResponse> allOptions = jdbcTemplate.query("""
+                SELECT o.id, o.question_id, o.option_order, o.option_text, o.is_correct, o.is_active, o.created_at
+                FROM public.question_options o
+                JOIN public.assessment_questions q ON q.id = o.question_id
+                JOIN public.assessments a ON a.id = q.assessment_id
+                WHERE a.course_version_id = ?
+                  AND a.assessment_type = 'QUIZ'
+                ORDER BY o.question_id, o.option_order ASC
+                """,
+                (rs, i) -> JdbcRowMappers.mapQuestionOption(rs),
+                versionId);
+        java.util.Map<UUID, List<CourseStudioDtos.QuestionOptionResponse>> optionsByQuestion = new java.util.HashMap<>();
+        for (CourseStudioDtos.QuestionOptionResponse opt : allOptions) {
+            optionsByQuestion.computeIfAbsent(opt.questionId(), k -> new java.util.ArrayList<>()).add(opt);
+        }
+
+        List<CourseStudioDtos.QuestionResponse> allQuestions = jdbcTemplate.query("""
+                SELECT q.id, q.assessment_id, q.question_order, q.question_type, q.prompt_markdown,
+                       q.points, q.explanation_markdown, q.is_active, q.created_at, q.updated_at
+                FROM public.assessment_questions q
+                JOIN public.assessments a ON a.id = q.assessment_id
+                WHERE a.course_version_id = ?
+                  AND a.assessment_type = 'QUIZ'
+                ORDER BY q.assessment_id, q.question_order ASC
+                """,
+                (rs, i) -> JdbcRowMappers.mapQuestion(rs, List.of()),
+                versionId);
+        java.util.Map<UUID, List<CourseStudioDtos.QuestionResponse>> questionsByAssessment = new java.util.HashMap<>();
+        for (CourseStudioDtos.QuestionResponse q : allQuestions) {
+            questionsByAssessment.computeIfAbsent(q.assessmentId(), k -> new java.util.ArrayList<>())
+                    .add(new CourseStudioDtos.QuestionResponse(
+                            q.id(), q.assessmentId(), q.questionOrder(), q.questionType(),
+                            q.promptMarkdown(), q.points(), q.explanationMarkdown(), q.isActive(),
+                            q.createdAt(), q.updatedAt(), optionsByQuestion.getOrDefault(q.id(), List.of())));
+        }
+
+        List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> allCodingCases = jdbcTemplate.query("""
+                SELECT tc.id, tc.problem_id, tc.case_order, tc.is_public, tc.input_data,
+                       tc.expected_output, tc.weight, tc.created_at
+                FROM public.coding_test_cases tc
+                JOIN public.coding_problems cp ON cp.id = tc.problem_id
+                JOIN public.chapters ch ON ch.id = cp.chapter_id
+                WHERE ch.course_version_id = ?
+                ORDER BY tc.problem_id, tc.case_order ASC
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioCodingCaseDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "problem_id"),
+                        rs.getInt("case_order"),
+                        rs.getBoolean("is_public"),
+                        rs.getString("input_data"),
+                        rs.getString("expected_output"),
+                        rs.getInt("weight"),
+                        JdbcRowMappers.toInstant(rs, "created_at")),
+                versionId);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioCodingCaseDto>> casesByProblem = new java.util.HashMap<>();
+        for (AiCourseStudioDtos.ReviewStudioCodingCaseDto tc : allCodingCases) {
+            casesByProblem.computeIfAbsent(tc.problemId(), k -> new java.util.ArrayList<>()).add(tc);
+        }
+
+        record BaseCodingRow(
+                UUID id, UUID chapterId, String title, String promptMarkdown, String inputFormat,
+                String outputFormat, String constraintsText, String difficulty, String starterCode,
+                String refSolution, int passingScorePercent, int timeLimitMs, int memoryLimitMb,
+                String validationStatus, String validationStage,
+                UUID starterValSubId, UUID lastValSubId, String lastValidationSummary, Instant lastValidatedAt,
+                Instant createdAt, Instant updatedAt) {
+        }
+        List<BaseCodingRow> allCodingRows = jdbcTemplate.query("""
+                SELECT cp.id, cp.chapter_id, cp.title, cp.prompt_markdown, cp.input_format, cp.output_format,
+                       cp.constraints_text, cp.difficulty, cp.starter_code,
+                       COALESCE(cps.reference_solution_code, '') AS ref_solution,
+                       cp.passing_score_percent, cp.time_limit_ms, cp.memory_limit_mb,
+                       cp.validation_status, cp.validation_stage,
+                       cp.starter_validation_submission_id, cp.last_validation_submission_id,
+                       cp.last_validation_summary, cp.last_validated_at, cp.created_at, cp.updated_at
+                FROM public.coding_problems cp
+                JOIN public.chapters ch ON ch.id = cp.chapter_id
+                LEFT JOIN public.coding_problem_solutions cps ON cps.problem_id = cp.id
+                WHERE ch.course_version_id = ?
+                """,
+                (rs, i) -> new BaseCodingRow(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "chapter_id"),
+                        rs.getString("title"),
+                        rs.getString("prompt_markdown"),
+                        rs.getString("input_format"),
+                        rs.getString("output_format"),
+                        rs.getString("constraints_text"),
+                        rs.getString("difficulty"),
+                        rs.getString("starter_code"),
+                        rs.getString("ref_solution"),
+                        rs.getInt("passing_score_percent"),
+                        rs.getInt("time_limit_ms"),
+                        rs.getInt("memory_limit_mb"),
+                        rs.getString("validation_status"),
+                        rs.getString("validation_stage"),
+                        JdbcRowMappers.getUuid(rs, "starter_validation_submission_id"),
+                        JdbcRowMappers.getUuid(rs, "last_validation_submission_id"),
+                        rs.getString("last_validation_summary"),
+                        JdbcRowMappers.toInstant(rs, "last_validated_at"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                versionId);
+        boolean hasAnyValidationSub = allCodingRows.stream()
+                .anyMatch(cp -> cp.lastValSubId() != null || cp.starterValSubId() != null);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto>> valResultsBySubId =
+                new java.util.HashMap<>();
+        java.util.Map<UUID, SubmissionStatusSnapshot> subStatusBySubId = new java.util.HashMap<>();
+        java.util.Map<UUID, ValidationJobSnapshot> execJobBySubId = new java.util.HashMap<>();
+
+        if (hasAnyValidationSub) {
+            jdbcTemplate.query("""
+                    SELECT ctr.submission_id, ctr.case_order, ctr.is_public, ctr.outcome,
+                           ctr.actual_output_excerpt, ctr.error_excerpt, ctr.execution_time_ms
+                    FROM public.coding_test_case_results ctr
+                    JOIN public.coding_problems cp
+                      ON ctr.submission_id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                    ORDER BY ctr.submission_id, ctr.case_order ASC
+                    """,
+                    (rs, i) -> {
+                        UUID subId = JdbcRowMappers.getUuid(rs, "submission_id");
+                        valResultsBySubId.computeIfAbsent(subId, k -> new java.util.ArrayList<>())
+                                .add(new AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto(
+                                        rs.getInt("case_order"),
+                                        rs.getBoolean("is_public"),
+                                        rs.getString("outcome"),
+                                        rs.getString("actual_output_excerpt"),
+                                        rs.getString("error_excerpt"),
+                                        (Integer) rs.getObject("execution_time_ms")));
+                        return null;
+                    },
+                    versionId);
+
+            jdbcTemplate.query("""
+                    SELECT cs.id, cs.status, cs.compiler_output, cs.passed_count, cs.total_count
+                    FROM public.coding_submissions cs
+                    JOIN public.coding_problems cp
+                      ON cs.id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                      AND cs.submission_kind = 'ADMIN_VALIDATION'
+                    """,
+                    (rs, i) -> {
+                        SubmissionStatusSnapshot snap = new SubmissionStatusSnapshot(
+                                JdbcRowMappers.getUuid(rs, "id"),
+                                rs.getString("status"),
+                                rs.getString("compiler_output"),
+                                rs.getInt("passed_count"),
+                                rs.getInt("total_count"));
+                        subStatusBySubId.put(snap.id(), snap);
+                        return null;
+                    },
+                    versionId);
+
+            jdbcTemplate.query("""
+                    SELECT ej.id, ej.submission_id, ej.status, ej.worker_id,
+                           ej.attempt_count, ej.max_attempts,
+                           ej.created_at, ej.job_started_at, ej.locked_until, ej.updated_at,
+                           NOW() AS db_now, ej.last_error_code
+                    FROM public.execution_jobs ej
+                    JOIN public.coding_submissions cs ON cs.id = ej.submission_id
+                    JOIN public.coding_problems cp
+                      ON cs.id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                      AND cs.submission_kind = 'ADMIN_VALIDATION'
+                    ORDER BY ej.submission_id, ej.created_at DESC
+                    """,
+                    (rs, i) -> {
+                        ValidationJobSnapshot job = new ValidationJobSnapshot(
+                                JdbcRowMappers.getUuid(rs, "id"),
+                                JdbcRowMappers.getUuid(rs, "submission_id"),
+                                rs.getString("status"),
+                                rs.getString("worker_id"),
+                                rs.getInt("attempt_count"),
+                                rs.getInt("max_attempts"),
+                                JdbcRowMappers.toInstant(rs, "created_at"),
+                                JdbcRowMappers.toInstant(rs, "job_started_at"),
+                                JdbcRowMappers.toInstant(rs, "locked_until"),
+                                JdbcRowMappers.toInstant(rs, "updated_at"),
+                                JdbcRowMappers.toInstant(rs, "db_now"),
+                                rs.getString("last_error_code"));
+                        execJobBySubId.putIfAbsent(job.submissionId(), job);
+                        return null;
+                    },
+                    versionId);
+        }
+
+        java.util.Map<UUID, AiCourseStudioDtos.ReviewStudioCodingProblemDto> codingById = new java.util.HashMap<>();
+        for (BaseCodingRow cp : allCodingRows) {
+            List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> problemCases =
+                    casesByProblem.getOrDefault(cp.id(), List.of());
+            List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> publicCases = problemCases.stream()
+                    .filter(AiCourseStudioDtos.ReviewStudioCodingCaseDto::isPublic).toList();
+            List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> hiddenCases = problemCases.stream()
+                    .filter(c -> !c.isPublic()).toList();
+            UUID resultSubId = cp.lastValSubId() != null ? cp.lastValSubId() : cp.starterValSubId();
+            List<AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto> valResults = resultSubId == null
+                    ? List.of()
+                    : valResultsBySubId.getOrDefault(resultSubId, List.of());
+            SubmissionStatusSnapshot subSnap = resultSubId == null
+                    ? null
+                    : subStatusBySubId.get(resultSubId);
+            ValidationJobSnapshot jobSnap = resultSubId == null
+                    ? null
+                    : execJobBySubId.get(resultSubId);
+            boolean workerUnavailable = isWorkerUnavailableSummary(cp.validationStatus(), cp.lastValidationSummary());
+            codingById.put(cp.id(), new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                    cp.id(), cp.chapterId(), cp.title(),
+                    CodingTextFormatter.formatProse(cp.promptMarkdown()),
+                    CodingTextFormatter.formatProse(cp.inputFormat()),
+                    CodingTextFormatter.formatProse(cp.outputFormat()),
+                    CodingTextFormatter.formatProse(cp.constraintsText()),
+                    cp.difficulty(), cp.starterCode(), cp.refSolution(),
+                    cp.passingScorePercent(), cp.timeLimitMs(), cp.memoryLimitMb(),
+                    cp.validationStatus(), cp.validationStage(), cp.lastValidationSummary(),
+                    cp.lastValidatedAt(), publicCases, hiddenCases, valResults,
+                    cp.createdAt(), cp.updatedAt(),
+                    subSnap != null ? subSnap.status() : null,
+                    jobSnap != null ? jobSnap.status() : null,
+                    workerUnavailable));
+        }
+
+        record BaseAssessmentRow(
+                UUID id, UUID versionId, UUID chapterId, String type, String title, String instructions,
+                int passingScore, boolean isRequired, boolean isActive,
+                String reviewStatus, String reviewNotes, Instant reviewedAt, UUID codingProblemId,
+                Instant createdAt, Instant updatedAt) {
+        }
+        List<BaseAssessmentRow> allAssessments = jdbcTemplate.query("""
+                SELECT id, course_version_id, chapter_id, assessment_type, title, instructions_markdown,
+                       passing_score_percent, is_required, is_active, review_status, review_notes, reviewed_at,
+                       coding_problem_id, created_at, updated_at
+                FROM public.assessments
+                WHERE course_version_id = ?
+                ORDER BY chapter_id, created_at ASC, title ASC
+                """,
+                (rs, i) -> new BaseAssessmentRow(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "course_version_id"),
+                        JdbcRowMappers.getUuid(rs, "chapter_id"),
+                        rs.getString("assessment_type"),
+                        rs.getString("title"),
+                        rs.getString("instructions_markdown"),
+                        rs.getInt("passing_score_percent"),
+                        rs.getBoolean("is_required"),
+                        rs.getBoolean("is_active"),
+                        rs.getString("review_status"),
+                        rs.getString("review_notes"),
+                        JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                        JdbcRowMappers.getUuid(rs, "coding_problem_id"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                versionId);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioAssessmentDto>> assessmentsByChapter = new java.util.HashMap<>();
+        for (BaseAssessmentRow a : allAssessments) {
+            AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = a.codingProblemId() == null
+                    ? null
+                    : codingById.get(a.codingProblemId());
+            List<CourseStudioDtos.QuestionResponse> questions = "QUIZ".equals(a.type())
+                    ? questionsByAssessment.getOrDefault(a.id(), List.of())
+                    : List.of();
+            assessmentsByChapter.computeIfAbsent(a.chapterId(), k -> new java.util.ArrayList<>())
+                    .add(new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                            a.id(), a.versionId(), a.chapterId(), a.type(), a.title(),
+                            CodingTextFormatter.formatProse(a.instructions()),
+                            a.passingScore(), a.isRequired(), a.isActive(), a.reviewStatus(), a.reviewNotes(),
+                            a.reviewedAt(), a.codingProblemId(), cp, questions, a.createdAt(), a.updatedAt()));
+        }
+
+        return chapters.stream().map(ch -> new AiCourseStudioDtos.ReviewStudioChapterDto(
+                ch.id(), ch.versionId(), ch.lineageId(), ch.order(), ch.title(), ch.summary(),
+                ch.objectives(), ch.topics(), ch.minutes(), ch.reviewStatus(), ch.reviewNotes(),
+                ch.reviewedAt(),
+                lessonsByChapter.getOrDefault(ch.id(), List.of()),
+                assessmentsByChapter.getOrDefault(ch.id(), List.of()),
+                List.of(), ch.createdAt(), ch.updatedAt())).toList();
     }
 
     private List<AiCourseStudioDtos.ReviewStudioLessonDto> loadReviewLessons(UUID chapterId) {
