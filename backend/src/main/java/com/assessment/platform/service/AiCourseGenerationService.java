@@ -558,7 +558,7 @@ public class AiCourseGenerationService {
     public AiCourseStudioDtos.AiCourseGenerationStatusResponse getJobStatus(UUID jobId) {
         AiCourseStudioJdbcRepository.JobRecord job = aiStudioRepository.findJobRecord(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("AI generation job not found."));
-        List<AiCourseStudioDtos.AiGenerationJobSourceResponse> sources = aiStudioRepository.listJobSources(jobId).stream()
+        List<AiCourseStudioDtos.AiGenerationJobSourceResponse> sources = aiStudioRepository.listJobSourceSummaries(jobId).stream()
                 .map(s -> new AiCourseStudioDtos.AiGenerationJobSourceResponse(
                         s.id(),
                         s.sourceOrder(),

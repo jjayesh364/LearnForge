@@ -19,12 +19,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminReviewStudioService {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminReviewStudioService.class);
 
     private static final Set<String> CHAPTER_REVIEW_STATUSES = Set.of(
             "PENDING_REVIEW", "REVIEWED", "CHANGES_REQUIRED", "APPROVED");
@@ -83,26 +87,31 @@ public class AdminReviewStudioService {
     public AiCourseStudioDtos.ReviewStudioWorkspaceResponse getReviewStudioWorkspace(
             UUID versionId,
             UUID adminUserId) {
+        long startMs = System.currentTimeMillis();
         CourseStudioDtos.CourseVersionResponse version = courseRepository.findVersionById(versionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course version not found."));
         CourseStudioDtos.CourseSummaryResponse course = courseRepository.findCourseById(version.courseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found."));
 
-        // Sync any in-flight or previously worker-timed-out validations cleanly before building checklist
-        List<AiCourseStudioDtos.ReviewStudioChapterDto> initialChapters = aiStudioRepository.loadReviewChapters(versionId);
-        for (AiCourseStudioDtos.ReviewStudioChapterDto ch : initialChapters) {
+        // Load batched review chapters once; only re-load if an in-flight coding validation is synced.
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> rawChapters = aiStudioRepository.loadReviewChapters(versionId);
+        boolean syncedAny = false;
+        for (AiCourseStudioDtos.ReviewStudioChapterDto ch : rawChapters) {
             for (AiCourseStudioDtos.ReviewStudioAssessmentDto a : ch.assessments()) {
                 if ("CODING".equals(a.assessmentType())
                         && a.codingProblem() != null
                         && ("QUEUED".equals(a.codingProblem().validationStatus())
                                 || a.codingProblem().workerUnavailable())) {
                     codingValidationService.syncAndGetValidationStatus(a.codingProblem().id(), adminUserId);
+                    syncedAny = true;
                 }
             }
         }
+        if (syncedAny) {
+            rawChapters = aiStudioRepository.loadReviewChapters(versionId);
+        }
 
-        List<AiCourseStudioDtos.ReviewStudioChapterDto> rawChapters = aiStudioRepository.loadReviewChapters(versionId);
-        List<AiCourseStudioDtos.ReviewStudioChapterDto> enrichedChapters = new ArrayList<>();
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> enrichedChapters = new ArrayList<>(rawChapters.size());
         for (AiCourseStudioDtos.ReviewStudioChapterDto ch : rawChapters) {
             List<String> chWarnings = computeChapterWarnings(ch);
             enrichedChapters.add(new AiCourseStudioDtos.ReviewStudioChapterDto(
@@ -121,6 +130,9 @@ public class AdminReviewStudioService {
         AiCourseStudioDtos.ReviewStudioSummaryCountsDto summary = computeSummaryCounts(enrichedChapters);
         AiCourseStudioDtos.PublicationChecklistDto checklist = computePublicationChecklist(
                 versionId, version, enrichedChapters);
+
+        log.info("Loaded Review Studio workspace versionId={} chapters={} syncedCoding={} elapsedMs={}",
+                versionId, enrichedChapters.size(), syncedAny, System.currentTimeMillis() - startMs);
 
         return new AiCourseStudioDtos.ReviewStudioWorkspaceResponse(
                 course, version, latestJob, summary, checklist, enrichedChapters);
