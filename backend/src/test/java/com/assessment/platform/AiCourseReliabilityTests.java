@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.assessment.platform.ai.AiProposalDtos;
+import com.assessment.platform.ai.AiProposalValidator;
 import com.assessment.platform.ai.AiProvider;
 import com.assessment.platform.ai.AiProviderException;
 import com.assessment.platform.ai.AiProviderProperties;
@@ -248,5 +249,33 @@ class AiCourseReliabilityTests {
         verify(aiProvider, times(1)).generateChapterContent(any());
         verify(aiStudioRepo, never()).insertAiLesson(eq(ch1Id), anyInt(), any(), any(), any());
         verify(aiStudioRepo).updateJobProgress(eq(jobId), eq("COMPLETED"), eq("PREPARING_REVIEW_STUDIO"), anyString(), eq(2), eq(2));
+    }
+
+    @Test
+    void jdkCompilerModuleAndValidatorAstClassesAreAvailableAtRuntime() throws Exception {
+        assertThat(Class.forName("com.sun.source.tree.Tree")).isNotNull();
+        assertThat(javax.tools.ToolProvider.getSystemJavaCompiler()).isNotNull();
+
+        AiProposalDtos.RichCodingAssessmentPayload valid = new AiProposalDtos.RichCodingAssessmentPayload(
+                "Sum Two Numbers",
+                "Read two integers A and B from standard input and print their sum.",
+                "Two space-separated integers A and B.",
+                "Single integer representing A + B.",
+                "-1000 <= A, B <= 1000",
+                "EASY",
+                "import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        // TODO\n    }\n}",
+                "import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        System.out.println(sc.nextInt() + sc.nextInt());\n    }\n}",
+                70,
+                2000,
+                256,
+                List.of(
+                        new AiProposalDtos.CodingTestCasePayload("2 3", "5", 25),
+                        new AiProposalDtos.CodingTestCasePayload("0 0", "0", 25)),
+                List.of(
+                        new AiProposalDtos.CodingTestCasePayload("-5 10", "5", 25),
+                        new AiProposalDtos.CodingTestCasePayload("100 200", "300", 25)));
+
+        AiProposalDtos.RichCodingAssessmentPayload validated = AiProposalValidator.validateRichCodingAssessment(valid);
+        assertThat(validated.title()).isEqualTo("Sum Two Numbers");
     }
 }
