@@ -40,7 +40,7 @@ services:
       - key: DB_ASSERTION_ACTIVE_KEY_VERSION
         value: "1"
       - key: CORS_ALLOWED_ORIGINS
-        value: http://tauri.localhost
+        value: http://tauri.localhost,https://learnforge-web.onrender.com
       - key: SESSION_COOKIE_SECURE
         value: "true"
       - key: SESSION_COOKIE_SAME_SITE
