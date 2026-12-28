@@ -785,6 +785,93 @@ public class AiCourseStudioJdbcRepository {
                         JdbcRowMappers.toInstant(rs, "created_at"),
                         JdbcRowMappers.toInstant(rs, "updated_at")),
                 versionId);
+        boolean hasAnyValidationSub = allCodingRows.stream()
+                .anyMatch(cp -> cp.lastValSubId() != null || cp.starterValSubId() != null);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto>> valResultsBySubId =
+                new java.util.HashMap<>();
+        java.util.Map<UUID, SubmissionStatusSnapshot> subStatusBySubId = new java.util.HashMap<>();
+        java.util.Map<UUID, ValidationJobSnapshot> execJobBySubId = new java.util.HashMap<>();
+
+        if (hasAnyValidationSub) {
+            jdbcTemplate.query("""
+                    SELECT ctr.submission_id, ctr.case_order, ctr.is_public, ctr.outcome,
+                           ctr.actual_output_excerpt, ctr.error_excerpt, ctr.execution_time_ms
+                    FROM public.coding_test_case_results ctr
+                    JOIN public.coding_problems cp
+                      ON ctr.submission_id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                    ORDER BY ctr.submission_id, ctr.case_order ASC
+                    """,
+                    (rs, i) -> {
+                        UUID subId = JdbcRowMappers.getUuid(rs, "submission_id");
+                        valResultsBySubId.computeIfAbsent(subId, k -> new java.util.ArrayList<>())
+                                .add(new AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto(
+                                        rs.getInt("case_order"),
+                                        rs.getBoolean("is_public"),
+                                        rs.getString("outcome"),
+                                        rs.getString("actual_output_excerpt"),
+                                        rs.getString("error_excerpt"),
+                                        (Integer) rs.getObject("execution_time_ms")));
+                        return null;
+                    },
+                    versionId);
+
+            jdbcTemplate.query("""
+                    SELECT cs.id, cs.status, cs.compiler_output, cs.passed_count, cs.total_count
+                    FROM public.coding_submissions cs
+                    JOIN public.coding_problems cp
+                      ON cs.id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                      AND cs.submission_kind = 'ADMIN_VALIDATION'
+                    """,
+                    (rs, i) -> {
+                        SubmissionStatusSnapshot snap = new SubmissionStatusSnapshot(
+                                JdbcRowMappers.getUuid(rs, "id"),
+                                rs.getString("status"),
+                                rs.getString("compiler_output"),
+                                rs.getInt("passed_count"),
+                                rs.getInt("total_count"));
+                        subStatusBySubId.put(snap.id(), snap);
+                        return null;
+                    },
+                    versionId);
+
+            jdbcTemplate.query("""
+                    SELECT ej.id, ej.submission_id, ej.status, ej.worker_id,
+                           ej.attempt_count, ej.max_attempts,
+                           ej.created_at, ej.job_started_at, ej.locked_until, ej.updated_at,
+                           NOW() AS db_now, ej.last_error_code
+                    FROM public.execution_jobs ej
+                    JOIN public.coding_submissions cs ON cs.id = ej.submission_id
+                    JOIN public.coding_problems cp
+                      ON cs.id = COALESCE(cp.last_validation_submission_id, cp.starter_validation_submission_id)
+                    JOIN public.chapters ch ON ch.id = cp.chapter_id
+                    WHERE ch.course_version_id = ?
+                      AND cs.submission_kind = 'ADMIN_VALIDATION'
+                    ORDER BY ej.submission_id, ej.created_at DESC
+                    """,
+                    (rs, i) -> {
+                        ValidationJobSnapshot job = new ValidationJobSnapshot(
+                                JdbcRowMappers.getUuid(rs, "id"),
+                                JdbcRowMappers.getUuid(rs, "submission_id"),
+                                rs.getString("status"),
+                                rs.getString("worker_id"),
+                                rs.getInt("attempt_count"),
+                                rs.getInt("max_attempts"),
+                                JdbcRowMappers.toInstant(rs, "created_at"),
+                                JdbcRowMappers.toInstant(rs, "job_started_at"),
+                                JdbcRowMappers.toInstant(rs, "locked_until"),
+                                JdbcRowMappers.toInstant(rs, "updated_at"),
+                                JdbcRowMappers.toInstant(rs, "db_now"),
+                                rs.getString("last_error_code"));
+                        execJobBySubId.putIfAbsent(job.submissionId(), job);
+                        return null;
+                    },
+                    versionId);
+        }
+
         java.util.Map<UUID, AiCourseStudioDtos.ReviewStudioCodingProblemDto> codingById = new java.util.HashMap<>();
         for (BaseCodingRow cp : allCodingRows) {
             List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> problemCases =
@@ -796,13 +883,13 @@ public class AiCourseStudioJdbcRepository {
             UUID resultSubId = cp.lastValSubId() != null ? cp.lastValSubId() : cp.starterValSubId();
             List<AiCourseStudioDtos.ReviewStudioCodingValidationCaseResultDto> valResults = resultSubId == null
                     ? List.of()
-                    : listValidationCaseResults(resultSubId);
+                    : valResultsBySubId.getOrDefault(resultSubId, List.of());
             SubmissionStatusSnapshot subSnap = resultSubId == null
                     ? null
-                    : findValidationSubmissionStatus(resultSubId).orElse(null);
+                    : subStatusBySubId.get(resultSubId);
             ValidationJobSnapshot jobSnap = resultSubId == null
                     ? null
-                    : findValidationExecutionJob(resultSubId).orElse(null);
+                    : execJobBySubId.get(resultSubId);
             boolean workerUnavailable = isWorkerUnavailableSummary(cp.validationStatus(), cp.lastValidationSummary());
             codingById.put(cp.id(), new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
                     cp.id(), cp.chapterId(), cp.title(),
