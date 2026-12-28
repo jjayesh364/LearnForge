@@ -48,15 +48,23 @@ services:
       - key: CSRF_COOKIE_SAME_SITE
         value: none
       - key: MAIL_PROVIDER
-        value: dev-capture
+        value: brevo
       - key: MAIL_DEV_CAPTURE_ENABLED
         value: "false"
       - key: MAIL_OUTBOX_ENABLED
-        value: "false"
+        value: "true"
+      - key: MAIL_FROM_ADDRESS
+        value: learnforgeteam@gmail.com
+      - key: MAIL_FROM_NAME
+        value: LearnForge
+      - key: APP_PUBLIC_BASE_URL
+        value: https://learnforge-web.onrender.com
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+      - key: BREVO_API_KEY
+        sync: false
       - key: DB_HOST
         sync: false
       - key: DB_PASSWORD
