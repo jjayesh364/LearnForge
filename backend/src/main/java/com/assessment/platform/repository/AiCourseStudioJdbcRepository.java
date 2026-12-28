@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AiCourseStudioJdbcRepository {
 
+    private static final Logger log = LoggerFactory.getLogger(AiCourseStudioJdbcRepository.class);
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -716,6 +719,8 @@ public class AiCourseStudioJdbcRepository {
                 """,
                 (rs, i) -> JdbcRowMappers.mapQuestion(rs, List.of()),
                 versionId);
+        log.info("Review Studio query stage=quiz-questions versionId={} rows={} elapsedMs={}", versionId, allQuestions.size(), elapsedReviewMs(reviewStageStartedNanos));
+        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, List<CourseStudioDtos.QuestionResponse>> questionsByAssessment = new java.util.HashMap<>();
         for (CourseStudioDtos.QuestionResponse q : allQuestions) {
             questionsByAssessment.computeIfAbsent(q.assessmentId(), k -> new java.util.ArrayList<>())
@@ -744,8 +749,6 @@ public class AiCourseStudioJdbcRepository {
                         rs.getInt("weight"),
                         JdbcRowMappers.toInstant(rs, "created_at")),
                 versionId);
-        log.info("Review Studio query stage=quiz-questions versionId={} rows={} elapsedMs={}", versionId, allQuestions.size(), elapsedReviewMs(reviewStageStartedNanos));
-        reviewStageStartedNanos = System.nanoTime();
         java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioCodingCaseDto>> casesByProblem = new java.util.HashMap<>();
         for (AiCourseStudioDtos.ReviewStudioCodingCaseDto tc : allCodingCases) {
             casesByProblem.computeIfAbsent(tc.problemId(), k -> new java.util.ArrayList<>()).add(tc);
