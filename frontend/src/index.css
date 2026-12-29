@@ -90,12 +90,19 @@
   }
 
   input:not([type='checkbox']):not([type='radio']),
-  select,
   textarea {
     background-color: var(--paper);
     color: var(--ink);
     border-color: var(--line);
     font-size: max(0.875rem, 1em);
+  }
+
+  select {
+    background-color: var(--paper);
+    color: var(--ink);
+    border-color: var(--line);
+    line-height: 1.4;
+    white-space: nowrap;
   }
 
   :focus-visible {

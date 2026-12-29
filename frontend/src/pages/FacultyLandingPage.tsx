@@ -937,14 +937,14 @@ export function FacultyLandingPage() {
           {/* Welcome Banner */}
           <section
             aria-label="Faculty welcome banner"
-            className="relative overflow-hidden rounded-2xl border border-[#DFD2F2] bg-gradient-to-r from-[#EFE8FA] via-[#F7F2FC] to-[#FFFDF8] p-6 shadow-sm"
+            className="relative overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-5 sm:p-6"
           >
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-              <div className="max-w-xl">
-                <p className="text-sm font-medium text-charcoal-muted">Welcome back,</p>
-                <h2 className="mt-0.5 font-display text-2xl font-extrabold tracking-tight text-charcoal-ink sm:text-3xl">
+              <div className="min-w-0 max-w-xl">
+                <p className="text-xs font-medium text-[var(--muted)]">Welcome back,</p>
+                <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
                   {user?.name ?? 'Faculty Member'}
-                </h2>
+                </h1>
                 <p className="mt-2 text-sm text-charcoal-muted">
                   Manage your course offerings, assessments, student cohorts, and track learning progress all in one place.
                 </p>
@@ -1014,32 +1014,32 @@ export function FacultyLandingPage() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               <Link
                 to="/faculty/control-plane?tab=offerings"
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#EFE1B0] bg-gradient-to-br from-[#FFF6D6] to-[#FFFBEF] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
+                className="group flex flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--paper)] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-mustard/50 text-charcoal transition-transform group-hover:scale-105">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--sand)] text-[var(--sand-ink)] transition-transform group-hover:scale-105">
                   <Plus className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span className="text-xs font-semibold text-charcoal">Create Offering</span>
+                <span className="text-xs font-semibold text-[var(--ink)]">Create Offering</span>
               </Link>
 
               <Link
                 to="/faculty/assessments"
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#DFD2F2] bg-gradient-to-br from-[#F4EEFB] to-[#FAF6FE] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
+                className="group flex flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--paper)] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lavender-tint text-lavender-deep transition-transform group-hover:scale-105">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--lav)] text-[var(--purple)] transition-transform group-hover:scale-105">
                   <FileText className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span className="text-xs font-semibold text-charcoal">Create Assessment</span>
+                <span className="text-xs font-semibold text-[var(--ink)]">Create Assessment</span>
               </Link>
 
               <Link
                 to="/faculty/drafts"
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#DFD2F2] bg-gradient-to-br from-[#EFE9FA] to-[#F9F6FE] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
+                className="group flex flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--paper)] px-3 py-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lavender-tint text-lavender-deep transition-transform group-hover:scale-105">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--lav)] text-[var(--purple)] transition-transform group-hover:scale-105">
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span className="text-xs font-semibold text-charcoal">Open Draft Studio</span>
+                <span className="text-xs font-semibold text-[var(--ink)]">Open Draft Studio</span>
               </Link>
 
               <Link

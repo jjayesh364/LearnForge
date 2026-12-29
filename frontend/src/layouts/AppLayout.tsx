@@ -114,7 +114,7 @@ function getRoleNavItems(role?: UserRole): NavEntry[] {
   if (role === 'ADMIN') {
     return [
       { to: '/admin', label: 'Dashboard', end: true, icon: <LayoutDashboard className="h-4 w-4" /> },
-      { to: '/admin/users', label: 'Users', icon: <Users className="h-4 w-4" /> },
+      { to: '/admin/users', label: 'Users', end: true, icon: <Users className="h-4 w-4" /> },
       { to: '/admin/courses', label: 'Courses', icon: <BookOpen className="h-4 w-4" /> },
       { to: '/admin/offerings', label: 'Offerings & Groups', icon: <Layers className="h-4 w-4" /> },
       { to: '/admin/assessments', label: 'Assessments', icon: <FileCheck2 className="h-4 w-4" /> },
@@ -435,9 +435,15 @@ export function AppLayout() {
                   {breadcrumbs.map((crumb, index) => {
                     const isLast = index === breadcrumbs.length - 1;
                     return (
-                      <li key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-1.5">
+                      <li
+                        key={`${crumb.label}-${index}`}
+                        className={cn(
+                          'min-w-0 items-center gap-1.5',
+                          isLast ? 'flex' : 'hidden sm:flex',
+                        )}
+                      >
                         {index > 0 ? (
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+                          <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-[var(--muted)] sm:inline-block" aria-hidden="true" />
                         ) : null}
                         {crumb.to && !isLast ? (
                           <Link
@@ -450,7 +456,7 @@ export function AppLayout() {
                           <span
                             aria-current={isLast ? 'page' : undefined}
                             className={cn(
-                              'truncate',
+                              'whitespace-nowrap',
                               isLast ? 'font-semibold text-[var(--ink)]' : 'text-[var(--muted)]',
                             )}
                           >

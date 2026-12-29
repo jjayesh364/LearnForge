@@ -131,7 +131,7 @@ export function UserManagementPage() {
                 setRole(e.target.value as UserRole | '');
                 setPage(0);
               }}
-              className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
+              className="mt-1.5 block h-[38px] w-full rounded-control border border-sand-strong bg-cream px-3 text-sm text-charcoal focus:border-charcoal"
             >
               <option value="">All roles</option>
               <option value="ADMIN">ADMIN</option>
@@ -151,7 +151,7 @@ export function UserManagementPage() {
                 setStatus(e.target.value as AccountStatus | '');
                 setPage(0);
               }}
-              className="mt-1.5 block w-full rounded-control border border-sand-strong bg-cream px-3 py-2 text-sm text-charcoal focus:border-charcoal"
+              className="mt-1.5 block h-[38px] w-full rounded-control border border-sand-strong bg-cream px-3 text-sm text-charcoal focus:border-charcoal"
             >
               <option value="">All statuses</option>
               <option value="INVITED">INVITED</option>

@@ -65,7 +65,7 @@ export function Tabs({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex overflow-x-auto border-b border-sand-line bg-cream"
+        className="flex flex-wrap border-b border-[var(--line)] bg-[var(--paper)]"
       >
         {items.map((item, index) => {
           const selected = item.id === selectedId;
