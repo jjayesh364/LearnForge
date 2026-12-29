@@ -3,12 +3,12 @@ import { cn } from '../../lib/cn';
 
 export type MetricAccent = 'default' | 'lavender' | 'mustard' | 'success' | 'danger';
 
-const ACCENT_TOP: Record<MetricAccent, string> = {
-  default: 'border-t-sand-strong',
-  lavender: 'border-t-2 border-t-lavender',
-  mustard: 'border-t-2 border-t-mustard',
-  success: 'border-t-2 border-t-olive',
-  danger: 'border-t-2 border-t-terracotta',
+const ICON_ACCENT: Record<MetricAccent, string> = {
+  default: 'bg-[var(--lav)] text-[var(--purple)]',
+  lavender: 'bg-[var(--lav)] text-[var(--purple)]',
+  mustard: 'bg-[var(--sand)] text-[var(--sand-ink)]',
+  success: 'bg-[var(--mint)] text-[var(--mint-ink)]',
+  danger: 'bg-[var(--rose)] text-[var(--rose-ink)]',
 };
 
 export interface MetricCardProps {
@@ -31,23 +31,28 @@ export function MetricCard({
   return (
     <div
       className={cn(
-        'rounded-card border border-sand-line bg-cream p-4',
-        ACCENT_TOP[accent],
+        'flex items-center gap-3 rounded-[11px] border border-[var(--line)] bg-[var(--paper)] p-4 min-w-0',
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-medium text-charcoal-muted">{label}</p>
-        {icon ? (
-          <span className="text-charcoal-subtle" aria-hidden="true">
-            {icon}
-          </span>
-        ) : null}
+      {icon ? (
+        <div
+          className={cn(
+            'flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[11px]',
+            ICON_ACCENT[accent],
+          )}
+          aria-hidden="true"
+        >
+          {icon}
+        </div>
+      ) : null}
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-medium text-[var(--muted)]">{label}</p>
+        <p className="mt-0.5 font-display text-[23px] font-bold leading-tight tracking-tight text-[var(--ink)] tabular-nums">
+          {value}
+        </p>
+        {hint ? <p className="mt-0.5 truncate text-[10px] text-[var(--muted)]">{hint}</p> : null}
       </div>
-      <p className="mt-2 font-display text-2xl font-bold tracking-tight text-charcoal tabular-nums">
-        {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-charcoal-subtle">{hint}</p> : null}
     </div>
   );
 }

@@ -34,3 +34,9 @@ export { StatusPill } from './StatusPill';
 export type { PillTone, StatusPillProps } from './StatusPill';
 export { Tabs } from './Tabs';
 export type { TabItem, TabsProps } from './Tabs';
+export {
+  DetailList,
+  MiniBarChart,
+  ProgressRow,
+  SparklineAreaChart,
+} from './DashboardCharts';

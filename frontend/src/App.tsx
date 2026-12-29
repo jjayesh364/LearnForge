@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { DesktopStatusBanner } from './components/DesktopStatusBanner';
 import { ProtectedRoute, getHomePathForRole } from './components/ProtectedRoute';
 import { AppLayout } from './layouts/AppLayout';
@@ -11,6 +12,11 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ActivateAccountPage } from './pages/ActivateAccountPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminAssessmentsPage } from './pages/AdminAssessmentsPage';
+import { AdminAnalyticsPage } from './pages/AdminAnalyticsPage';
+import { AdminAiStudioOverviewPage } from './pages/AdminAiStudioOverviewPage';
+import { AdminSettingsPage } from './pages/AdminSettingsPage';
+import { AdminHelpCenterPage } from './pages/AdminHelpCenterPage';
 import { UserManagementPage } from './pages/UserManagementPage';
 import { AdminBulkImportPage } from './pages/AdminBulkImportPage';
 import { AdminEmailDeliveryPage } from './pages/AdminEmailDeliveryPage';
@@ -30,11 +36,17 @@ import { FacultyStudentsPage } from './pages/faculty/FacultyStudentsPage';
 import { FacultyDraftStudioPage } from './pages/faculty/FacultyDraftStudioPage';
 import { FacultyAiReviewPage } from './pages/faculty/FacultyAiReviewPage';
 import { FacultyAnalyticsPage } from './pages/faculty/FacultyAnalyticsPage';
+import { FacultyCalendarPage } from './pages/faculty/FacultyCalendarPage';
+import { FacultyMarkingPage } from './pages/faculty/FacultyMarkingPage';
 import { FacultySettingsPage } from './pages/faculty/FacultySettingsPage';
 import { StudentLandingPage } from './pages/StudentLandingPage';
 import { StudentCourseWorkspacePage } from './pages/StudentCourseWorkspacePage';
 import { StudentCoursesPage } from './pages/student/StudentCoursesPage';
 import { StudentAssessmentsPage } from './pages/student/StudentAssessmentsPage';
+import { StudentCalendarPage } from './pages/student/StudentCalendarPage';
+import { StudentCodingLabsPage } from './pages/student/StudentCodingLabsPage';
+import { StudentLearningRedirectPage } from './pages/student/StudentLearningRedirectPage';
+import { StudentNotificationsPage } from './pages/student/StudentNotificationsPage';
 import { StudentResultsPage } from './pages/student/StudentResultsPage';
 import { StudentSettingsPage } from './pages/student/StudentSettingsPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
@@ -149,6 +161,11 @@ export function AppRoutes() {
         <Route path="/admin/courses/:courseId/generate" element={<AdminCourseGenerationWizardPage />} />
         <Route path="/admin/courses/:courseId/versions/:versionId/review" element={<AdminCourseReviewStudioPage />} />
         <Route path="/admin/offerings" element={<AdminOfferingsPage />} />
+        <Route path="/admin/assessments" element={<AdminAssessmentsPage />} />
+        <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
+        <Route path="/admin/studio" element={<AdminAiStudioOverviewPage />} />
+        <Route path="/admin/settings" element={<AdminSettingsPage />} />
+        <Route path="/admin/help" element={<AdminHelpCenterPage />} />
       </Route>
 
       <Route
@@ -162,6 +179,8 @@ export function AppRoutes() {
         <Route path="/faculty/courses" element={<FacultyCoursesPage />} />
         <Route path="/faculty/assessments" element={<FacultyAssessmentsPage />} />
         <Route path="/faculty/students" element={<FacultyStudentsPage />} />
+        <Route path="/faculty/marking" element={<FacultyMarkingPage />} />
+        <Route path="/faculty/calendar" element={<FacultyCalendarPage />} />
         <Route path="/faculty/drafts" element={<FacultyDraftStudioPage />} />
         <Route path="/faculty/ai-review" element={<FacultyAiReviewPage />} />
         <Route path="/faculty/analytics" element={<FacultyAnalyticsPage />} />
@@ -178,8 +197,12 @@ export function AppRoutes() {
       >
         <Route path="/student" element={<StudentLandingPage />} />
         <Route path="/student/courses" element={<StudentCoursesPage />} />
+        <Route path="/student/learning" element={<StudentLearningRedirectPage />} />
         <Route path="/student/assessments" element={<StudentAssessmentsPage />} />
+        <Route path="/student/coding" element={<StudentCodingLabsPage />} />
         <Route path="/student/results" element={<StudentResultsPage />} />
+        <Route path="/student/calendar" element={<StudentCalendarPage />} />
+        <Route path="/student/notifications" element={<StudentNotificationsPage />} />
         <Route path="/student/settings" element={<StudentSettingsPage />} />
         <Route path="/student/offerings/:offeringId" element={<StudentCourseWorkspacePage />} />
       </Route>
@@ -192,12 +215,14 @@ export function AppRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <DesktopStatusBanner />
-          <AppRoutes />
-        </BrowserRouter>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <DesktopStatusBanner />
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

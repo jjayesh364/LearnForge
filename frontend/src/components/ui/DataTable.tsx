@@ -76,7 +76,7 @@ export function DataTable<T>({
   const cellPad = dense ? 'px-3.5 py-2.5' : 'px-4 py-3';
 
   return (
-    <div className={cn('rounded-card border border-sand-line bg-cream', className)}>
+    <div className={cn('overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--paper)]', className)}>
       <div
         tabIndex={0}
         role="region"
@@ -84,9 +84,9 @@ export function DataTable<T>({
         aria-labelledby={ariaLabelledBy}
         className="table-region"
       >
-        <table className="min-w-full divide-y divide-sand-line text-left text-[13px] leading-snug">
+        <table className="min-w-full divide-y divide-[var(--line)] text-left text-[12px] leading-snug">
           <caption className="visually-hidden">{caption}</caption>
-          <thead className="bg-sand/75 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-charcoal-muted">
+          <thead className="bg-[var(--soft)] text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)]">
             <tr>
               {columns.map((col) => (
                 <th

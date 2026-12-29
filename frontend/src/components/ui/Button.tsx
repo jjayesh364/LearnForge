@@ -5,20 +5,20 @@ export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'dan
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-charcoal text-cream border border-charcoal hover:bg-charcoal-ink',
-  secondary: 'bg-sand text-charcoal border border-sand-line hover:bg-sand-line/70',
-  outline: 'bg-cream text-charcoal border border-sand-strong hover:bg-sand-soft',
-  ghost: 'bg-transparent text-charcoal-muted border border-transparent hover:bg-sand/70 hover:text-charcoal',
-  danger: 'bg-terracotta text-cream border border-terracotta hover:bg-[#8E2F23]',
-  success: 'bg-olive text-cream border border-olive hover:bg-[#25573A]',
-  mustard: 'bg-mustard text-charcoal border border-mustard-deep hover:bg-[#F3B00A]',
-  lavender: 'bg-lavender text-cream border border-lavender-deep hover:bg-lavender-deep',
+  primary: 'bg-[var(--accent)] text-[var(--accent-ink)] border border-[var(--accent)] hover:opacity-90',
+  secondary: 'bg-[var(--soft)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--line)]/60',
+  outline: 'bg-[var(--paper)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--soft)]',
+  ghost: 'bg-transparent text-[var(--muted)] border border-transparent hover:bg-[var(--soft)] hover:text-[var(--ink)]',
+  danger: 'bg-[var(--rose-ink)] text-white border border-[var(--rose-ink)] hover:opacity-90',
+  success: 'bg-[var(--mint-ink)] text-white border border-[var(--mint-ink)] hover:opacity-90',
+  mustard: 'bg-[var(--sand)] text-[var(--sand-ink)] border border-[var(--sand-border)] hover:opacity-90',
+  lavender: 'bg-[var(--purple)] text-white border border-[var(--purple)] hover:opacity-90',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-[34px] px-3 py-1.5 text-xs',
-  md: 'min-h-[40px] px-4 py-2 text-xs',
-  lg: 'min-h-[44px] px-5 py-2.5 text-sm',
+  sm: 'min-h-[32px] px-3 py-1.5 text-[11px]',
+  md: 'min-h-[36px] px-3.5 py-2 text-xs',
+  lg: 'min-h-[42px] px-5 py-2.5 text-sm',
 };
 
 export function buttonClasses({
@@ -31,7 +31,7 @@ export function buttonClasses({
   className?: string;
 } = {}): string {
   return cn(
-    'inline-flex items-center justify-center gap-2 rounded-control font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex items-center justify-center gap-2 rounded-[8px] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50',
     VARIANT_CLASSES[variant],
     SIZE_CLASSES[size],
     className,
