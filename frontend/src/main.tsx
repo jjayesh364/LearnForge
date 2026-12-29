@@ -13,8 +13,17 @@ import '@fontsource/jetbrains-mono/600.css';
 import { App } from './App';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function bootstrap() {
+  if (import.meta.env.DEV && import.meta.env.VITE_LOCAL_VISUAL_AUDIT === 'true') {
+    const { installLocalVisualAuditMock } = await import('./dev/localVisualAuditMock');
+    installLocalVisualAuditMock();
+  }
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
+
+void bootstrap();

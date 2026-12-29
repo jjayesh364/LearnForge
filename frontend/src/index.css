@@ -2,49 +2,118 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --bg-cream: #FDF8EC;
-  --bg-sand: #EEE8D4;
-  --bg-sand-soft: #F6F1E2;
-  --border-sand-line: #E2DAC2;
-  --border-sand-strong: #C9BFA2;
-  --accent-mustard: #FFBC1A;
-  --accent-lavender: #8966BD;
-  --accent-lavender-deep: #6C4B9E;
-  --text-charcoal: #2C2C2C;
-  --text-muted: #5E584E;
-  --text-subtle: #787165;
-  --semantic-success: #2F6B48;
-  --semantic-error: #A93A2B;
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f1f3f7;
+  --paper: #ffffff;
+  --ink: #17191d;
+  --muted: #7c828b;
+  --line: #eceef1;
+  --line-strong: #d8dce3;
+  --soft: #f7f8fa;
+  --accent: #22252a;
+  --accent-ink: #ffffff;
+  --lav: #e9e8ff;
+  --lav-ink: #5741b5;
+  --lav-border: #d0cbf9;
+  --mint: #e5f4ee;
+  --mint-ink: #18734b;
+  --mint-border: #bfe3d3;
+  --sand: #f8f0e4;
+  --sand-ink: #946a27;
+  --sand-border: #e7d5b9;
+  --rose: #f8e9eb;
+  --rose-ink: #a44d58;
+  --rose-border: #eac6cb;
+  --purple: #7954ed;
+  --purple-deep: #5942b5;
+  --shadow: 0 8px 26px rgba(26, 34, 49, 0.055);
+  --shell-shadow: 0 18px 55px rgba(30, 40, 48, 0.06);
+
+  /* Legacy CSS variable aliases for existing components */
+  --bg-cream: var(--paper);
+  --bg-sand: var(--soft);
+  --bg-sand-soft: var(--soft);
+  --border-sand-line: var(--line);
+  --border-sand-strong: var(--line-strong);
+  --accent-mustard: var(--sand);
+  --accent-lavender: var(--purple);
+  --accent-lavender-deep: var(--purple-deep);
+  --text-charcoal: var(--ink);
+  --text-muted: var(--muted);
+  --text-subtle: var(--muted);
+  --semantic-success: var(--mint-ink);
+  --semantic-error: var(--rose-ink);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #15171b;
+  --paper: #202329;
+  --ink: #f5f5f4;
+  --muted: #a4a9b1;
+  --line: #33373e;
+  --line-strong: #434852;
+  --soft: #292d34;
+  --accent: #f5f5f4;
+  --accent-ink: #17191d;
+  --lav: #34334d;
+  --lav-ink: #c6baff;
+  --lav-border: #49466e;
+  --mint: #263d36;
+  --mint-ink: #7ae0b4;
+  --mint-border: #35584d;
+  --sand: #40372c;
+  --sand-ink: #ecc381;
+  --sand-border: #594b3b;
+  --rose: #422d32;
+  --rose-ink: #f29ca7;
+  --rose-border: #5e3e45;
+  --purple: #8b6bf6;
+  --purple-deep: #c6baff;
+  --shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+  --shell-shadow: 0 18px 55px rgba(0, 0, 0, 0.35);
 }
 
 @layer base {
   html {
-    color-scheme: light;
-    background-color: var(--bg-cream);
-    color: var(--text-charcoal);
+    background-color: var(--bg);
+    color: var(--ink);
   }
 
   body {
-    background-color: var(--bg-cream);
-    color: var(--text-charcoal);
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: 'DM Sans', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
   }
 
   input:not([type='checkbox']):not([type='radio']),
-  select,
   textarea {
-    font-size: max(1rem, 1em);
+    background-color: var(--paper);
+    color: var(--ink);
+    border-color: var(--line);
+    font-size: max(0.875rem, 1em);
+  }
+
+  select {
+    background-color: var(--paper);
+    color: var(--ink);
+    border-color: var(--line);
+    line-height: 1.4;
+    white-space: nowrap;
   }
 
   :focus-visible {
-    outline: 2.5px solid var(--text-charcoal);
+    outline: 2px solid var(--purple);
     outline-offset: 2px;
   }
 
   input:user-invalid,
   select:user-invalid,
   textarea:user-invalid {
-    border-color: var(--semantic-error);
+    border-color: var(--rose-ink);
   }
 }
 
@@ -54,7 +123,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(44, 44, 44, 0.48);
+  background: rgba(15, 17, 22, 0.56);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -69,8 +138,8 @@ dialog.nav-drawer {
   max-width: none;
   height: 100dvh;
   max-height: none;
-  background: var(--bg-cream);
-  color: var(--text-charcoal);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 dialog.nav-drawer:not([open]) {
@@ -121,7 +190,7 @@ dialog.nav-drawer:not([open]) {
   content: '';
   position: absolute;
   inset: auto 0 0 0;
-  border-block-end: 3px solid var(--accent-lavender);
+  border-block-end: 3px solid var(--purple);
 }
 
 @keyframes faculty-fade-up {

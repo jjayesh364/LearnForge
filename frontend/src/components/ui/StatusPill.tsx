@@ -4,21 +4,21 @@ import { cn } from '../../lib/cn';
 export type PillTone = 'neutral' | 'charcoal' | 'lavender' | 'mustard' | 'success' | 'danger';
 
 const TONE_CLASSES: Record<PillTone, string> = {
-  neutral: 'border-sand-strong bg-cream text-charcoal-muted',
-  charcoal: 'border-charcoal bg-charcoal text-cream',
-  lavender: 'border-lavender-border bg-lavender-tint text-lavender-deep',
-  mustard: 'border-mustard-deep bg-mustard-tint text-charcoal',
-  success: 'border-olive-border bg-olive-tint text-olive',
-  danger: 'border-terracotta-border bg-terracotta-tint text-terracotta',
+  neutral: 'bg-[var(--soft)] text-[var(--muted)] border border-[var(--line)]',
+  charcoal: 'bg-[var(--accent)] text-[var(--accent-ink)] border border-[var(--accent)]',
+  lavender: 'bg-[var(--lav)] text-[var(--lav-ink)] border border-transparent',
+  mustard: 'bg-[var(--sand)] text-[var(--sand-ink)] border border-transparent',
+  success: 'bg-[var(--mint)] text-[var(--mint-ink)] border border-transparent',
+  danger: 'bg-[var(--rose)] text-[var(--rose-ink)] border border-transparent',
 };
 
 const DOT_CLASSES: Record<PillTone, string> = {
-  neutral: 'bg-charcoal-subtle',
-  charcoal: 'bg-cream',
-  lavender: 'bg-lavender',
-  mustard: 'bg-mustard',
-  success: 'bg-olive',
-  danger: 'bg-terracotta',
+  neutral: 'bg-[var(--muted)]',
+  charcoal: 'bg-[var(--accent-ink)]',
+  lavender: 'bg-[var(--purple)]',
+  mustard: 'bg-[var(--sand-ink)]',
+  success: 'bg-[var(--mint-ink)]',
+  danger: 'bg-[var(--rose-ink)]',
 };
 
 export interface StatusPillProps {
@@ -39,7 +39,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-control border px-2 py-0.5 font-mono text-[11px] font-semibold leading-5 whitespace-nowrap',
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold leading-4 whitespace-nowrap',
         TONE_CLASSES[tone],
         className,
       )}
@@ -49,7 +49,7 @@ export function StatusPill({
           {icon}
         </span>
       ) : withDot ? (
-        <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT_CLASSES[tone])} aria-hidden="true" />
+        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', DOT_CLASSES[tone])} aria-hidden="true" />
       ) : null}
       <span>{label}</span>
     </span>

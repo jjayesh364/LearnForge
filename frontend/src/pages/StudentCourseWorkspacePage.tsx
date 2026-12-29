@@ -389,7 +389,7 @@ export function StudentCourseWorkspacePage() {
       </div>
 
       {/* Course Overview Header */}
-      <section className="rounded-2xl border border-[#DFD2F2] bg-gradient-to-r from-[#EFE8FA] via-[#F7F2FC] to-cream p-6 shadow-sm sm:p-7">
+      <section className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-5 sm:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-xs font-semibold text-charcoal-muted">

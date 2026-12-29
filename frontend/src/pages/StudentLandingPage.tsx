@@ -231,20 +231,20 @@ export function StudentLandingPage() {
     <div className="space-y-6 animate-faculty-enter">
       <h1 className="sr-only">My Learning Dashboard</h1>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* Main Column */}
         <div className="min-w-0 space-y-6">
           {/* Welcome Banner */}
           <section
             aria-label="Student welcome banner"
-            className="relative overflow-hidden rounded-2xl border border-[#DFD2F2] bg-gradient-to-r from-[#EFE8FA] via-[#F7F2FC] to-[#FFFDF8] p-6 shadow-sm"
+            className="relative overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-5 sm:p-6"
           >
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-              <div className="max-w-xl">
-                <p className="text-sm font-medium text-charcoal-muted">Welcome back,</p>
-                <h2 className="mt-0.5 font-display text-2xl font-extrabold tracking-tight text-charcoal-ink sm:text-3xl">
+              <div className="min-w-0 max-w-xl">
+                <p className="text-xs font-medium text-[var(--muted)]">Welcome back,</p>
+                <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
                   {user?.name ?? 'Student'}
-                </h2>
+                </h1>
                 <p className="mt-2 text-sm text-charcoal-muted">
                   Continue your learning, complete your assessments, and track your progress across all enrolled courses.
                 </p>

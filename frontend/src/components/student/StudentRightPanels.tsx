@@ -98,7 +98,7 @@ export function StudentTermCard({ academicTerm }: { academicTerm?: string | null
   });
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#DFD2F2] bg-gradient-to-r from-[#F4EEFB] to-[#FAF6FE] p-3.5">
+    <div className="flex items-center gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-3.5">
       <div
         aria-hidden="true"
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cream text-lavender-deep shadow-sm"
