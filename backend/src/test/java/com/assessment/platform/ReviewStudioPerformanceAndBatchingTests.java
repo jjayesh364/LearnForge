@@ -1,7 +1,9 @@
 package com.assessment.platform;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -9,10 +11,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.assessment.platform.audit.AuditAction;
 import com.assessment.platform.audit.AuditService;
 import com.assessment.platform.controller.AdminAiCourseStudioController;
 import com.assessment.platform.dto.AiCourseStudioDtos;
 import com.assessment.platform.dto.CourseStudioDtos;
+import com.assessment.platform.exception.InvalidOperationException;
 import com.assessment.platform.repository.AdminAssessmentJdbcRepository;
 import com.assessment.platform.repository.AdminCourseJdbcRepository;
 import com.assessment.platform.repository.AdminCurriculumJdbcRepository;
@@ -893,6 +897,145 @@ class ReviewStudioPerformanceAndBatchingTests {
         assertThat(allSynced.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(syncCalls.get()).isEqualTo(9);
         callers.shutdownNow();
+        service.shutdownValidationSyncExecutor();
+    }
+
+    @Test
+    void approvalMutationsUseTargetedQueriesWithoutFullVersionReloadsAndPreserveAuditRules() {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        AiCourseGenerationService aiGenService = mock(AiCourseGenerationService.class);
+        AdminCourseVersionService versionService = mock(AdminCourseVersionService.class);
+        AuditService auditService = mock(AuditService.class);
+        CodingAssessmentRepairJdbcRepository repairRepo = mock(CodingAssessmentRepairJdbcRepository.class);
+
+        AdminReviewStudioService service = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService, repairRepo);
+
+        UUID courseId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID chapterId = UUID.randomUUID();
+        UUID lessonId = UUID.randomUUID();
+        UUID quizId = UUID.randomUUID();
+        UUID codingAssmtId = UUID.randomUUID();
+        UUID codingProblemId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        when(courseRepo.findVersionById(versionId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "PENDING_REVIEW", "DRAFT", adminId, null, null, null, null, now, now)));
+        when(curriculumRepo.findChapterById(chapterId)).thenReturn(Optional.of(
+                new CourseStudioDtos.ChapterResponse(
+                        chapterId, versionId, chapterId, 1, "Chapter 1", "Summary", now, now)));
+        when(curriculumRepo.findLessonById(lessonId)).thenReturn(Optional.of(
+                new CourseStudioDtos.LessonResponse(
+                        lessonId, chapterId, 1, "Lesson 1", "Markdown", now, now)));
+
+        // 1. Lesson approval uses targeted loadReviewLessonById and records audit
+        AiCourseStudioDtos.ReviewStudioLessonDto approvedLesson = new AiCourseStudioDtos.ReviewStudioLessonDto(
+                lessonId, chapterId, 1, "Lesson 1", "## Body", List.of("Obj"),
+                "APPROVED", "LGTM", now, List.of(), now, now);
+        when(aiStudioRepo.loadReviewLessonById(lessonId)).thenReturn(Optional.of(approvedLesson));
+
+        AiCourseStudioDtos.ReviewStudioLessonDto lessonRes = service.saveLessonReview(
+                lessonId,
+                new AiCourseStudioDtos.UpdateLessonReviewRequest(
+                        "Lesson 1", "## Body", List.of("Obj"), "APPROVED", "LGTM"),
+                adminId,
+                "127.0.0.1");
+        assertThat(lessonRes.reviewStatus()).isEqualTo("APPROVED");
+        verify(aiStudioRepo).loadReviewLessonById(lessonId);
+        verify(auditService).recordEvent(eq(adminId), eq(AuditAction.COURSE_REVIEW_UPDATED), eq("LESSON"), eq(lessonId.toString()), any(), eq("127.0.0.1"));
+
+        // 2. Quiz approval uses targeted loadReviewAssessmentById and records audit
+        when(assessmentRepo.findAssessmentById(quizId)).thenReturn(Optional.of(
+                new CourseStudioDtos.AssessmentResponse(
+                        quizId, versionId, chapterId, "QUIZ", "Quiz 1", "Instructions",
+                        70, true, true, null, null, List.of(), now, now)));
+        AiCourseStudioDtos.ReviewStudioAssessmentDto approvedQuiz = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                quizId, versionId, chapterId, "QUIZ", "Quiz 1", "Instructions",
+                70, true, true, "APPROVED", null, now, null, null, List.of(), now, now);
+        when(aiStudioRepo.loadReviewAssessmentById(quizId)).thenReturn(Optional.of(approvedQuiz));
+
+        AiCourseStudioDtos.ReviewStudioAssessmentDto quizRes = service.saveAssessmentReview(
+                quizId,
+                new AiCourseStudioDtos.UpdateAssessmentReviewRequest(
+                        "Quiz 1", "Instructions", 70, "APPROVED", null),
+                adminId,
+                "127.0.0.1");
+        assertThat(quizRes.reviewStatus()).isEqualTo("APPROVED");
+        verify(aiStudioRepo).loadReviewAssessmentById(quizId);
+
+        // 3. Coding Lab approval preserves validation, stale-revision check, and repair approval
+        when(assessmentRepo.findAssessmentById(codingAssmtId)).thenReturn(Optional.of(
+                new CourseStudioDtos.AssessmentResponse(
+                        codingAssmtId, versionId, chapterId, "CODING", "Lab 1", "Solve",
+                        70, true, true, codingProblemId, null, List.of(), now, now)));
+        AiCourseStudioDtos.ReviewStudioCodingProblemDto validCp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                codingProblemId, chapterId, "Lab 1", "Solve", "In", "Out", "Constraints", "MEDIUM",
+                "public class Main {}", "public class Main {}", 70, 2000, 256,
+                "VALID", "COMPLETED", "Passed", now,
+                List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), codingProblemId, 1, true, "1", "1", 50, now)),
+                List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), codingProblemId, 2, false, "2", "2", 50, now)),
+                List.of(), now, now, "PASSED", "COMPLETED", false);
+        when(aiStudioRepo.findReviewCodingProblem(codingProblemId)).thenReturn(Optional.of(validCp));
+        when(repairRepo.isLatestValidationCurrent(codingProblemId)).thenReturn(true);
+        when(repairRepo.approveActiveRevisionIfValid(codingProblemId)).thenReturn(true);
+        when(aiStudioRepo.loadReviewAssessmentById(codingAssmtId)).thenReturn(Optional.of(
+                new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                        codingAssmtId, versionId, chapterId, "CODING", "Lab 1", "Solve",
+                        70, true, true, "APPROVED", null, now, codingProblemId, validCp, List.of(), now, now)));
+
+        AiCourseStudioDtos.ReviewStudioAssessmentDto codingRes = service.saveAssessmentReview(
+                codingAssmtId,
+                new AiCourseStudioDtos.UpdateAssessmentReviewRequest(
+                        "Lab 1", "Solve", 70, "APPROVED", null),
+                adminId,
+                "127.0.0.1");
+        assertThat(codingRes.reviewStatus()).isEqualTo("APPROVED");
+        verify(repairRepo).isLatestValidationCurrent(codingProblemId);
+        verify(repairRepo).approveActiveRevisionIfValid(codingProblemId);
+        verify(auditService).recordEvent(eq(adminId), eq(AuditAction.CODING_REPAIR_APPROVED), eq("CODING_PROBLEM"), eq(codingProblemId.toString()), any(), eq("127.0.0.1"));
+
+        // 4. Chapter approval rejects unapproved children via targeted blockers query
+        when(aiStudioRepo.findChapterApprovalBlockers(chapterId)).thenReturn(
+                new AiCourseStudioJdbcRepository.ChapterApprovalBlockers(true, false));
+        assertThatThrownBy(() -> service.saveChapterReview(
+                chapterId,
+                new AiCourseStudioDtos.UpdateChapterReviewRequest(
+                        "Chapter 1", "Summary", List.of("Obj"), List.of("Topic"), 60, "APPROVED", null),
+                adminId,
+                "127.0.0.1"))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("Approve every lesson in Chapter 1");
+        verify(aiStudioRepo, never()).updateChapterReview(any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        // 5. Chapter approval succeeds when blockers are clear using targeted loadReviewChapterById
+        when(aiStudioRepo.findChapterApprovalBlockers(chapterId)).thenReturn(
+                new AiCourseStudioJdbcRepository.ChapterApprovalBlockers(false, false));
+        AiCourseStudioDtos.ReviewStudioChapterDto approvedChapter = new AiCourseStudioDtos.ReviewStudioChapterDto(
+                chapterId, versionId, chapterId, 1, "Chapter 1", "Summary",
+                List.of("Obj"), List.of("Topic"), 60, "APPROVED", null, now,
+                List.of(approvedLesson), List.of(approvedQuiz), List.of(), now, now);
+        when(aiStudioRepo.loadReviewChapterById(chapterId)).thenReturn(Optional.of(approvedChapter));
+
+        AiCourseStudioDtos.ReviewStudioChapterDto chapterRes = service.saveChapterReview(
+                chapterId,
+                new AiCourseStudioDtos.UpdateChapterReviewRequest(
+                        "Chapter 1", "Summary", List.of("Obj"), List.of("Topic"), 60, "APPROVED", null),
+                adminId,
+                "127.0.0.1");
+        assertThat(chapterRes.reviewStatus()).isEqualTo("APPROVED");
+        verify(aiStudioRepo).loadReviewChapterById(chapterId);
+
+        // Critical: none of the approval mutations ever called full-version loadReviewChapters
+        verify(aiStudioRepo, never()).loadReviewChapters(any());
         service.shutdownValidationSyncExecutor();
     }
 

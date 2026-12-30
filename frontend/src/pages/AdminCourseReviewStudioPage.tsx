@@ -28,7 +28,13 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { StatusPill } from '../components/ui/StatusPill';
 import { courseStudioService } from '../services/courseStudioService';
 import type {
+  CourseVersionResponse,
+  PublicationCheckItemDto,
+  PublicationChecklistDto,
+  ReviewStudioAssessmentDto,
   ReviewStudioChapterDto,
+  ReviewStudioLessonDto,
+  ReviewStudioSummaryCountsDto,
   ReviewStudioWorkspaceResponse,
   SaveFullMcqQuestionRequest,
   SaveMaterialMetadataRequest,
@@ -69,6 +75,259 @@ function toDraftEdit(ch: ReviewStudioChapterDto): ChapterDraftEdit {
     estimatedMinutes: ch.estimatedLearningMinutes != null ? String(ch.estimatedLearningMinutes) : '90',
     reviewNotes: ch.reviewNotes ?? '',
     dirty: false,
+  };
+}
+
+function recomputeChapterWarnings(ch: ReviewStudioChapterDto): string[] {
+  const list: string[] = [];
+  if (ch.lessons.length === 0) {
+    list.push('No lessons in this chapter.');
+  }
+  const pendingLessons = ch.lessons.filter((l) => l.reviewStatus !== 'APPROVED').length;
+  if (pendingLessons > 0) {
+    list.push(`${pendingLessons} lesson(s) not yet approved.`);
+  }
+  for (const a of ch.assessments) {
+    if (a.assessmentType === 'QUIZ' && a.questions.length === 0) {
+      list.push('Quiz has no questions.');
+    }
+    if (
+      a.assessmentType === 'CODING' &&
+      a.codingProblem &&
+      a.codingProblem.validationStatus !== 'VALID' &&
+      a.codingProblem.validationStatus !== 'NOT_REQUIRED'
+    ) {
+      list.push(`Coding problem status: ${a.codingProblem.validationStatus}`);
+    }
+  }
+  return list;
+}
+
+function recomputeSummaryCounts(chapters: ReviewStudioChapterDto[]): ReviewStudioSummaryCountsDto {
+  const chaptersTotal = chapters.length;
+  const chaptersReviewed = chapters.filter(
+    (c) => c.reviewStatus === 'REVIEWED' || c.reviewStatus === 'APPROVED',
+  ).length;
+  const chaptersApproved = chapters.filter((c) => c.reviewStatus === 'APPROVED').length;
+  const chaptersChangesRequired = chapters.filter((c) => c.reviewStatus === 'CHANGES_REQUIRED').length;
+  let lessonsTotal = 0;
+  let lessonsApproved = 0;
+  let materialsTotal = 0;
+  let quizzesTotal = 0;
+  let quizzesApproved = 0;
+  let mcqQuestionsTotal = 0;
+  let codingTotal = 0;
+  let codingApproved = 0;
+  let codingValidated = 0;
+
+  for (const ch of chapters) {
+    lessonsTotal += ch.lessons.length;
+    for (const l of ch.lessons) {
+      if (l.reviewStatus === 'APPROVED') lessonsApproved++;
+      materialsTotal += l.materials.length;
+    }
+    for (const a of ch.assessments) {
+      if (a.assessmentType === 'QUIZ' && a.isActive) {
+        quizzesTotal++;
+        if (a.reviewStatus === 'APPROVED') quizzesApproved++;
+        mcqQuestionsTotal += a.questions.filter((q) => q.isActive).length;
+      } else if (a.assessmentType === 'CODING' && a.isActive) {
+        codingTotal++;
+        if (a.reviewStatus === 'APPROVED') codingApproved++;
+        if (a.codingProblem && a.codingProblem.validationStatus === 'VALID') {
+          codingValidated++;
+        }
+      }
+    }
+  }
+
+  return {
+    chaptersTotal,
+    chaptersReviewed,
+    chaptersApproved,
+    chaptersChangesRequired,
+    lessonsTotal,
+    lessonsApproved,
+    materialsTotal,
+    quizzesTotal,
+    quizzesApproved,
+    mcqQuestionsTotal,
+    codingTotal,
+    codingApproved,
+    codingValidated,
+  };
+}
+
+function recomputePublicationChecklist(
+  version: CourseVersionResponse,
+  chapters: ReviewStudioChapterDto[],
+  prevChecklist?: PublicationChecklistDto,
+): PublicationChecklistDto {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const hasChapters = chapters.length > 0;
+  if (!hasChapters) {
+    blockers.push('Course version must have at least one chapter.');
+  }
+
+  const unapprovedChapters = chapters.filter((c) => c.reviewStatus !== 'APPROVED').length;
+  if (unapprovedChapters > 0) {
+    blockers.push(`${unapprovedChapters} chapter(s) still require Admin approval.`);
+  }
+
+  const chaptersWithoutLessons = chapters.filter((c) => c.lessons.length === 0).length;
+  const unapprovedLessons = chapters
+    .flatMap((c) => c.lessons)
+    .filter((l) => l.reviewStatus !== 'APPROVED' || !l.contentMarkdown || !l.contentMarkdown.trim()).length;
+  if (chaptersWithoutLessons > 0) {
+    blockers.push(`${chaptersWithoutLessons} chapter(s) have zero lessons.`);
+  }
+  if (unapprovedLessons > 0) {
+    blockers.push(`${unapprovedLessons} lesson(s) still require review approval and valid content.`);
+  }
+
+  let missingQuizzes = 0;
+  let invalidOrUnapprovedQuizzes = 0;
+  let missingCoding = 0;
+  let unapprovedCoding = 0;
+  let unvalidatedCoding = 0;
+
+  for (const ch of chapters) {
+    const reqQuizzes = ch.assessments.filter(
+      (a) => a.assessmentType === 'QUIZ' && a.isRequired && a.isActive,
+    );
+    if (reqQuizzes.length === 0) {
+      missingQuizzes++;
+    } else {
+      for (const qz of reqQuizzes) {
+        const activeQs = qz.questions.filter((q) => q.isActive);
+        const validQuestions =
+          activeQs.length > 0 &&
+          activeQs.every((q) => {
+            const activeOpts = q.options.filter((o) => o.isActive);
+            const correctOpts = activeOpts.filter((o) => o.isCorrect).length;
+            if (q.questionType === 'SINGLE_CHOICE') {
+              const fourOpts = version.creationSource !== 'AI_GENERATED' || activeOpts.length === 4;
+              return fourOpts && correctOpts === 1;
+            }
+            return correctOpts >= 1;
+          });
+        if (qz.reviewStatus !== 'APPROVED' || !validQuestions) {
+          invalidOrUnapprovedQuizzes++;
+        }
+      }
+    }
+
+    const reqCoding = ch.assessments.filter(
+      (a) => a.assessmentType === 'CODING' && a.isRequired && a.isActive,
+    );
+    if (reqCoding.length === 0) {
+      missingCoding++;
+    } else {
+      for (const ca of reqCoding) {
+        if (ca.reviewStatus !== 'APPROVED') {
+          unapprovedCoding++;
+        }
+        const cp = ca.codingProblem;
+        if (
+          !cp ||
+          cp.publicTestCases.length === 0 ||
+          (version.creationSource === 'AI_GENERATED' && cp.hiddenTestCases.length === 0) ||
+          (cp.validationStatus !== 'VALID' && cp.validationStatus !== 'NOT_REQUIRED')
+        ) {
+          unvalidatedCoding++;
+        }
+      }
+    }
+  }
+
+  if (missingQuizzes > 0) blockers.push(`${missingQuizzes} chapter(s) lack a required active Quiz.`);
+  if (invalidOrUnapprovedQuizzes > 0) {
+    blockers.push(`${invalidOrUnapprovedQuizzes} quiz assessment(s) require approval or 4-option validation.`);
+  }
+  if (missingCoding > 0) {
+    blockers.push(`${missingCoding} chapter(s) lack a required active Java 21 coding assessment.`);
+  }
+  if (unapprovedCoding > 0) {
+    blockers.push(`${unapprovedCoding} coding assessment(s) still require Admin approval.`);
+  }
+  if (unvalidatedCoding > 0) {
+    blockers.push(`${unvalidatedCoding} coding assessment(s) must pass isolated Java 21 execution-worker validation.`);
+  }
+
+  for (const prevReason of prevChecklist?.blockingReasons ?? []) {
+    if (prevReason.includes('staged AI proposal(s) remain unresolved')) {
+      blockers.push(prevReason);
+    }
+  }
+
+  const unverifiedLinks = chapters
+    .flatMap((c) => c.lessons)
+    .flatMap((l) => l.materials)
+    .filter((m) => m.verificationStatus === 'NEEDS_REVIEW').length;
+  if (unverifiedLinks > 0) {
+    warnings.push(`${unverifiedLinks} external learning material link(s) are flagged NEEDS_REVIEW.`);
+  }
+
+  const checks: PublicationCheckItemDto[] = [
+    {
+      key: 'chapters_approved',
+      label: 'All Chapters Reviewed & Approved',
+      satisfied: hasChapters && unapprovedChapters === 0,
+      detail: hasChapters
+        ? `${chapters.length - unapprovedChapters}/${chapters.length} chapters approved`
+        : '0 chapters',
+    },
+    {
+      key: 'lessons_approved',
+      label: 'All Lessons Approved',
+      satisfied: hasChapters && chaptersWithoutLessons === 0 && unapprovedLessons === 0,
+      detail:
+        unapprovedLessons === 0 && chaptersWithoutLessons === 0
+          ? 'All lessons reviewed and approved'
+          : `${unapprovedLessons} pending, ${chaptersWithoutLessons} chapter(s) empty`,
+    },
+    {
+      key: 'quizzes_valid',
+      label: 'All Chapter Quizzes Validated & Approved',
+      satisfied: hasChapters && missingQuizzes === 0 && invalidOrUnapprovedQuizzes === 0,
+      detail:
+        missingQuizzes === 0 && invalidOrUnapprovedQuizzes === 0
+          ? 'All chapter quizzes validated (4-option single-choice) & approved'
+          : 'Pending approval or invalid question options',
+    },
+    {
+      key: 'coding_worker_validated',
+      label: 'All Java 21 Coding Labs Validated by Worker & Approved',
+      satisfied: hasChapters && missingCoding === 0 && unapprovedCoding === 0 && unvalidatedCoding === 0,
+      detail:
+        missingCoding === 0 && unapprovedCoding === 0 && unvalidatedCoding === 0
+          ? 'All coding labs compiled and passed public + hidden test cases'
+          : `${unvalidatedCoding} unvalidated, ${unapprovedCoding} awaiting approval`,
+    },
+  ];
+
+  return {
+    canPublish: blockers.length === 0,
+    blockingReasons: blockers,
+    warnings,
+    checks,
+  };
+}
+
+function withUpdatedChapters(
+  workspace: ReviewStudioWorkspaceResponse,
+  chapters: ReviewStudioChapterDto[],
+): ReviewStudioWorkspaceResponse {
+  const normalizedChapters = chapters.map((ch) => ({
+    ...ch,
+    warnings: recomputeChapterWarnings(ch),
+  }));
+  return {
+    ...workspace,
+    chapters: normalizedChapters,
+    summary: recomputeSummaryCounts(normalizedChapters),
+    checklist: recomputePublicationChecklist(workspace.version, normalizedChapters, workspace.checklist),
   };
 }
 
@@ -169,19 +428,216 @@ export function AdminCourseReviewStudioPage() {
   const saveChapterMutation = useMutation({
     mutationFn: ({ chapterId, payload }: { chapterId: string; payload: UpdateChapterReviewRequest }) =>
       courseStudioService.saveChapterReview(chapterId, payload),
-    onSuccess: async (updated) => {
+    onMutate: async ({ chapterId, payload }) => {
+      const queryKey = ['admin', 'review-studio', versionId] as const;
+      await queryClient.cancelQueries({ queryKey });
+      const previousWorkspace = queryClient.getQueryData<ReviewStudioWorkspaceResponse>(queryKey);
+      if (previousWorkspace) {
+        const targetChapter = previousWorkspace.chapters.find((c) => c.id === chapterId);
+        const canOptimisticallyApprove =
+          payload.reviewStatus !== 'APPROVED' ||
+          (targetChapter !== undefined &&
+            targetChapter.lessons.every((l) => l.reviewStatus === 'APPROVED') &&
+            targetChapter.assessments
+              .filter((a) => a.isRequired && a.isActive)
+              .every((a) => a.reviewStatus === 'APPROVED'));
+        if (canOptimisticallyApprove) {
+          queryClient.setQueryData<ReviewStudioWorkspaceResponse>(queryKey, (old) =>
+            old
+              ? withUpdatedChapters(
+                  old,
+                  old.chapters.map((ch) =>
+                    ch.id === chapterId
+                      ? {
+                          ...ch,
+                          title: payload.title,
+                          summary: payload.summary ?? ch.summary,
+                          learningObjectives: payload.learningObjectives,
+                          topicsCovered: payload.topicsCovered,
+                          estimatedLearningMinutes:
+                            payload.estimatedLearningMinutes ?? ch.estimatedLearningMinutes,
+                          reviewStatus: payload.reviewStatus,
+                          reviewNotes: payload.reviewNotes ?? null,
+                        }
+                      : ch,
+                  ),
+                )
+              : old,
+          );
+        }
+      }
+      return { previousWorkspace };
+    },
+    onSuccess: (updated) => {
       setChapterDraftsById((prev) => {
         const next = { ...prev };
         delete next[updated.id];
         return next;
       });
+      queryClient.setQueryData<ReviewStudioWorkspaceResponse>(
+        ['admin', 'review-studio', versionId],
+        (old) =>
+          old
+            ? withUpdatedChapters(
+                old,
+                old.chapters.map((ch) => (ch.id === updated.id ? updated : ch)),
+              )
+            : old,
+      );
       setFeedback({
         variant: 'success',
         message: `Chapter ${updated.chapterOrder} saved (${statusMeta(updated.reviewStatus).label}).`,
       });
-      await refreshWorkspace();
     },
-    onError: (err) => handleError(err, 'Unable to save chapter review.'),
+    onError: (err, _vars, context) => {
+      if (context?.previousWorkspace) {
+        queryClient.setQueryData(['admin', 'review-studio', versionId], context.previousWorkspace);
+      }
+      handleError(err, 'Unable to save chapter review.');
+    },
+  });
+
+  const saveLessonMutation = useMutation({
+    mutationFn: ({ lessonId, payload }: { lessonId: string; payload: UpdateLessonReviewRequest }) =>
+      courseStudioService.saveLessonReview(lessonId, payload),
+    onMutate: async ({ lessonId, payload }) => {
+      const queryKey = ['admin', 'review-studio', versionId] as const;
+      await queryClient.cancelQueries({ queryKey });
+      const previousWorkspace = queryClient.getQueryData<ReviewStudioWorkspaceResponse>(queryKey);
+      if (previousWorkspace) {
+        queryClient.setQueryData<ReviewStudioWorkspaceResponse>(queryKey, (old) =>
+          old
+            ? withUpdatedChapters(
+                old,
+                old.chapters.map((ch) => ({
+                  ...ch,
+                  lessons: ch.lessons.map((l): ReviewStudioLessonDto =>
+                    l.id === lessonId
+                      ? {
+                          ...l,
+                          title: payload.title,
+                          contentMarkdown: payload.contentMarkdown,
+                          learningObjectives: payload.learningObjectives,
+                          reviewStatus: payload.reviewStatus,
+                          reviewNotes: payload.reviewNotes ?? null,
+                        }
+                      : l,
+                  ),
+                })),
+              )
+            : old,
+        );
+      }
+      return { previousWorkspace };
+    },
+    onSuccess: (updatedLesson) => {
+      queryClient.setQueryData<ReviewStudioWorkspaceResponse>(
+        ['admin', 'review-studio', versionId],
+        (old) =>
+          old
+            ? withUpdatedChapters(
+                old,
+                old.chapters.map((ch) =>
+                  ch.id === updatedLesson.chapterId
+                    ? {
+                        ...ch,
+                        lessons: ch.lessons.map((l) =>
+                          l.id === updatedLesson.id ? updatedLesson : l,
+                        ),
+                      }
+                    : ch,
+                ),
+              )
+            : old,
+      );
+      setFeedback({ variant: 'success', message: 'Lesson review saved.' });
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previousWorkspace) {
+        queryClient.setQueryData(['admin', 'review-studio', versionId], context.previousWorkspace);
+      }
+      handleError(err, 'Unable to save lesson.');
+    },
+  });
+
+  const saveAssessmentMutation = useMutation({
+    mutationFn: ({
+      assessmentId,
+      payload,
+    }: {
+      assessmentId: string;
+      payload: UpdateAssessmentReviewRequest;
+    }) => courseStudioService.saveAssessmentReview(assessmentId, payload),
+    onMutate: async ({ assessmentId, payload }) => {
+      const queryKey = ['admin', 'review-studio', versionId] as const;
+      await queryClient.cancelQueries({ queryKey });
+      const previousWorkspace = queryClient.getQueryData<ReviewStudioWorkspaceResponse>(queryKey);
+      if (previousWorkspace) {
+        const target = previousWorkspace.chapters
+          .flatMap((c) => c.assessments)
+          .find((a) => a.id === assessmentId);
+        const canOptimisticallyApprove =
+          payload.reviewStatus !== 'APPROVED' ||
+          target?.assessmentType !== 'CODING' ||
+          target.codingProblem?.validationStatus === 'VALID' ||
+          target.codingProblem?.validationStatus === 'NOT_REQUIRED';
+        if (canOptimisticallyApprove) {
+          queryClient.setQueryData<ReviewStudioWorkspaceResponse>(queryKey, (old) =>
+            old
+              ? withUpdatedChapters(
+                  old,
+                  old.chapters.map((ch) => ({
+                    ...ch,
+                    assessments: ch.assessments.map((a): ReviewStudioAssessmentDto =>
+                      a.id === assessmentId
+                        ? {
+                            ...a,
+                            title: payload.title,
+                            instructionsMarkdown:
+                              payload.instructionsMarkdown ?? a.instructionsMarkdown,
+                            passingScorePercent:
+                              payload.passingScorePercent ?? a.passingScorePercent,
+                            reviewStatus: payload.reviewStatus,
+                            reviewNotes: payload.reviewNotes ?? null,
+                          }
+                        : a,
+                    ),
+                  })),
+                )
+              : old,
+          );
+        }
+      }
+      return { previousWorkspace };
+    },
+    onSuccess: (updatedAssessment) => {
+      queryClient.setQueryData<ReviewStudioWorkspaceResponse>(
+        ['admin', 'review-studio', versionId],
+        (old) =>
+          old
+            ? withUpdatedChapters(
+                old,
+                old.chapters.map((ch) =>
+                  ch.id === updatedAssessment.chapterId
+                    ? {
+                        ...ch,
+                        assessments: ch.assessments.map((a) =>
+                          a.id === updatedAssessment.id ? updatedAssessment : a,
+                        ),
+                      }
+                    : ch,
+                ),
+              )
+            : old,
+      );
+      setFeedback({ variant: 'success', message: 'Assessment review saved.' });
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previousWorkspace) {
+        queryClient.setQueryData(['admin', 'review-studio', versionId], context.previousWorkspace);
+      }
+      handleError(err, 'Unable to save assessment review.');
+    },
   });
 
   const regenerateChapterMutation = useMutation({
@@ -216,7 +672,11 @@ export function AdminCourseReviewStudioPage() {
   });
 
   const isActionBusy =
-    saveChapterMutation.isPending || regenerateChapterMutation.isPending || publishMutation.isPending;
+    saveChapterMutation.isPending ||
+    saveLessonMutation.isPending ||
+    saveAssessmentMutation.isPending ||
+    regenerateChapterMutation.isPending ||
+    publishMutation.isPending;
 
   const buildChapterReviewPayload = (
     overrideStatus?: 'PENDING_REVIEW' | 'REVIEWED' | 'CHANGES_REQUIRED' | 'APPROVED',
@@ -639,11 +1099,9 @@ export function AdminCourseReviewStudioPage() {
               isBusy={isActionBusy}
               onSaveLesson={async (lessonId: string, payload: UpdateLessonReviewRequest) => {
                 try {
-                  await courseStudioService.saveLessonReview(lessonId, payload);
-                  setFeedback({ variant: 'success', message: 'Lesson review saved.' });
-                  await refreshWorkspace();
-                } catch (err) {
-                  handleError(err, 'Unable to save lesson.');
+                  await saveLessonMutation.mutateAsync({ lessonId, payload });
+                } catch {
+                  // Rollback and error feedback handled by saveLessonMutation.onError
                 }
               }}
               onAddMaterial={async (lessonId: string, payload: SaveMaterialMetadataRequest) => {
@@ -675,11 +1133,9 @@ export function AdminCourseReviewStudioPage() {
               }}
               onSaveAssessmentReview={async (assessmentId: string, payload: UpdateAssessmentReviewRequest) => {
                 try {
-                  await courseStudioService.saveAssessmentReview(assessmentId, payload);
-                  setFeedback({ variant: 'success', message: 'Assessment review saved.' });
-                  await refreshWorkspace();
-                } catch (err) {
-                  handleError(err, 'Unable to save assessment review.');
+                  await saveAssessmentMutation.mutateAsync({ assessmentId, payload });
+                } catch {
+                  // Rollback and error feedback handled by saveAssessmentMutation.onError
                 }
               }}
               onSaveMcqQuestion={async (questionId: string, payload: SaveFullMcqQuestionRequest) => {

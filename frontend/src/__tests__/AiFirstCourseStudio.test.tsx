@@ -624,6 +624,28 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     await user.type(screen.getByLabelText('Option C'), 'Little-o');
     await user.type(screen.getByLabelText('Option D'), 'Big-Omega');
     await user.click(screen.getAllByRole('radio', { name: 'Correct' })[1]);
+    // When child items are approved and validated, approving the final chapter enables Publish Course without a full workspace refetch
+    const readyChapter = {
+      ...initialWorkspace.chapters[0],
+      lessons: initialWorkspace.chapters[0].lessons.map((l) => ({ ...l, reviewStatus: 'APPROVED' as const })),
+      assessments: initialWorkspace.chapters[0].assessments.map((a) => ({
+        ...a,
+        reviewStatus: 'APPROVED' as const,
+        codingProblem: a.codingProblem
+          ? { ...a.codingProblem, validationStatus: 'VALID' as const }
+          : null,
+      })),
+    };
+    mockedStudio.getReviewStudioWorkspace.mockResolvedValue(
+      makeWorkspace({
+        chapters: [readyChapter],
+      }),
+    );
+    mockedStudio.saveChapterReview.mockResolvedValue({
+      ...readyChapter,
+      reviewStatus: 'APPROVED',
+    });
+
     await user.click(screen.getByRole('button', { name: /Save Replacement Question/i }));
 
     await waitFor(() => {
@@ -640,20 +662,6 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
         }),
       );
     });
-
-    // When checklist becomes satisfied, Publish Course enables and opens immutable confirmation modal
-    mockedStudio.getReviewStudioWorkspace.mockResolvedValue(
-      makeWorkspace({
-        checklist: {
-          canPublish: true,
-          blockingReasons: [],
-          warnings: [],
-          checks: [
-            { key: 'chapters', label: 'Chapters Approved', satisfied: true, detail: '2/2 approved' },
-          ],
-        },
-      }),
-    );
 
     await user.click(screen.getByRole('button', { name: /Approve Chapter/i }));
     await waitFor(() => {

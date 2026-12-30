@@ -497,15 +497,11 @@ class CodingAssessmentRepairStudioTests {
         when(studio.findReviewCodingProblem(problemId)).thenReturn(Optional.of(validProblem));
         when(repairs.isLatestValidationCurrent(problemId)).thenReturn(true);
         when(repairs.approveActiveRevisionIfValid(problemId)).thenReturn(true);
-        when(studio.loadReviewChapters(versionId)).thenReturn(List.of(
-                new AiCourseStudioDtos.ReviewStudioChapterDto(
-                        chapterId, versionId, UUID.randomUUID(), 1, "Ch 1", "Summary",
-                        List.of(), List.of(), 60, "PENDING_REVIEW", null, null,
-                        List.of(), List.of(new AiCourseStudioDtos.ReviewStudioAssessmentDto(
-                                assessmentId, versionId, chapterId, "CODING", "Lab", "Solve",
-                                70, true, true, "APPROVED", null, baseUpdatedAt,
-                                problemId, validProblem, List.of(), baseUpdatedAt, baseUpdatedAt)),
-                        List.of(), baseUpdatedAt, baseUpdatedAt)));
+        when(studio.loadReviewAssessmentById(assessmentId)).thenReturn(Optional.of(
+                new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                        assessmentId, versionId, chapterId, "CODING", "Lab", "Solve",
+                        70, true, true, "APPROVED", null, baseUpdatedAt,
+                        problemId, validProblem, List.of(), baseUpdatedAt, baseUpdatedAt)));
 
         realReview.saveAssessmentReview(
                 assessmentId,

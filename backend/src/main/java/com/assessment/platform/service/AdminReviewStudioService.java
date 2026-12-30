@@ -270,21 +270,13 @@ public class AdminReviewStudioService {
                     "Chapter reviewStatus must be PENDING_REVIEW, REVIEWED, CHANGES_REQUIRED, or APPROVED.");
         }
         if ("APPROVED".equals(request.reviewStatus())) {
-            List<AiCourseStudioDtos.ReviewStudioChapterDto> list = aiStudioRepository.loadReviewChapters(version.id());
-            AiCourseStudioDtos.ReviewStudioChapterDto current = list.stream()
-                    .filter(c -> c.id().equals(chapterId))
-                    .findFirst()
-                    .orElseThrow();
-            boolean anyLessonPending = current.lessons().stream()
-                    .anyMatch(l -> !"APPROVED".equals(l.reviewStatus()));
-            if (anyLessonPending) {
+            AiCourseStudioJdbcRepository.ChapterApprovalBlockers blockers =
+                    aiStudioRepository.findChapterApprovalBlockers(chapterId);
+            if (blockers.hasUnapprovedLessons()) {
                 throw new InvalidOperationException(
                         "Approve every lesson in Chapter " + chapter.chapterOrder() + " before approving the chapter.");
             }
-            boolean anyAssessmentPending = current.assessments().stream()
-                    .filter(a -> a.isRequired() && a.isActive())
-                    .anyMatch(a -> !"APPROVED".equals(a.reviewStatus()));
-            if (anyAssessmentPending) {
+            if (blockers.hasUnapprovedRequiredAssessments()) {
                 throw new InvalidOperationException(
                         "Approve the chapter quiz and Java 21 coding assessment before approving the chapter.");
             }
@@ -306,10 +298,14 @@ public class AdminReviewStudioService {
                 chapterId.toString(),
                 Map.of("reviewStatus", request.reviewStatus()),
                 ipAddress);
-        return aiStudioRepository.loadReviewChapters(version.id()).stream()
-                .filter(c -> c.id().equals(chapterId))
-                .findFirst()
+        AiCourseStudioDtos.ReviewStudioChapterDto loaded = aiStudioRepository.loadReviewChapterById(chapterId)
                 .orElseThrow();
+        return new AiCourseStudioDtos.ReviewStudioChapterDto(
+                loaded.id(), loaded.courseVersionId(), loaded.lineageId(), loaded.chapterOrder(),
+                loaded.title(), loaded.summary(), loaded.learningObjectives(), loaded.topicsCovered(),
+                loaded.estimatedLearningMinutes(), loaded.reviewStatus(), loaded.reviewNotes(),
+                loaded.reviewedAt(), loaded.lessons(), loaded.assessments(),
+                computeChapterWarnings(loaded), loaded.createdAt(), loaded.updatedAt());
     }
 
     @Transactional
@@ -341,11 +337,7 @@ public class AdminReviewStudioService {
                 lessonId.toString(),
                 Map.of("reviewStatus", request.reviewStatus()),
                 ipAddress);
-        return aiStudioRepository.loadReviewChapters(chapter.courseVersionId()).stream()
-                .filter(c -> c.id().equals(chapter.id()))
-                .flatMap(c -> c.lessons().stream())
-                .filter(l -> l.id().equals(lessonId))
-                .findFirst()
+        return aiStudioRepository.loadReviewLessonById(lessonId)
                 .orElseThrow();
     }
 
@@ -461,11 +453,7 @@ public class AdminReviewStudioService {
                 assessmentId.toString(),
                 Map.of("reviewStatus", request.reviewStatus()),
                 ipAddress);
-        return aiStudioRepository.loadReviewChapters(existing.courseVersionId()).stream()
-                .filter(c -> c.id().equals(existing.chapterId()))
-                .flatMap(c -> c.assessments().stream())
-                .filter(a -> a.id().equals(assessmentId))
-                .findFirst()
+        return aiStudioRepository.loadReviewAssessmentById(assessmentId)
                 .orElseThrow();
     }
 

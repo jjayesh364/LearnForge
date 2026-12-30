@@ -1003,6 +1003,300 @@ public class AiCourseStudioJdbcRepository {
         return result;
     }
 
+    public record ChapterApprovalBlockers(
+            boolean hasUnapprovedLessons,
+            boolean hasUnapprovedRequiredAssessments) {
+    }
+
+    public ChapterApprovalBlockers findChapterApprovalBlockers(UUID chapterId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT
+                    EXISTS(SELECT 1 FROM public.lessons WHERE chapter_id = ? AND review_status <> 'APPROVED') AS has_unapproved_lessons,
+                    EXISTS(SELECT 1 FROM public.assessments WHERE chapter_id = ? AND is_required = TRUE AND is_active = TRUE AND review_status <> 'APPROVED') AS has_unapproved_assessments
+                """,
+                (rs, i) -> new ChapterApprovalBlockers(
+                        rs.getBoolean("has_unapproved_lessons"),
+                        rs.getBoolean("has_unapproved_assessments")),
+                chapterId, chapterId);
+    }
+
+    public Optional<AiCourseStudioDtos.ReviewStudioChapterDto> loadReviewChapterById(UUID chapterId) {
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> chapters = jdbcTemplate.query("""
+                SELECT id, course_version_id, lineage_id, chapter_order, title, summary,
+                       learning_objectives::text AS objectives_text,
+                       topics_covered::text AS topics_text,
+                       estimated_learning_minutes, review_status, review_notes, reviewed_at,
+                       created_at, updated_at
+                FROM public.chapters
+                WHERE id = ?
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioChapterDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "course_version_id"),
+                        JdbcRowMappers.getUuid(rs, "lineage_id"),
+                        rs.getInt("chapter_order"),
+                        rs.getString("title"),
+                        rs.getString("summary"),
+                        fromJsonList(rs.getString("objectives_text")),
+                        fromJsonList(rs.getString("topics_text")),
+                        (Integer) rs.getObject("estimated_learning_minutes"),
+                        rs.getString("review_status"),
+                        rs.getString("review_notes"),
+                        JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                chapterId);
+        if (chapters.isEmpty()) {
+            return Optional.empty();
+        }
+        AiCourseStudioDtos.ReviewStudioChapterDto ch = chapters.get(0);
+
+        List<AiCourseStudioDtos.ReviewStudioMaterialDto> chapterMaterials = jdbcTemplate.query("""
+                SELECT lm.id, lm.lesson_id, lm.material_order, lm.material_type, lm.title, lm.content_url,
+                       lm.content_text, lm.source_filename, lm.source_reference, lm.verification_status,
+                       lm.created_at, lm.updated_at
+                FROM public.learning_materials lm
+                JOIN public.lessons l ON l.id = lm.lesson_id
+                WHERE l.chapter_id = ?
+                ORDER BY lm.lesson_id, lm.material_order ASC
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioMaterialDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "lesson_id"),
+                        rs.getInt("material_order"),
+                        rs.getString("material_type"),
+                        rs.getString("title"),
+                        rs.getString("content_url"),
+                        rs.getString("content_text"),
+                        rs.getString("source_filename"),
+                        rs.getString("source_reference"),
+                        rs.getString("verification_status"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                chapterId);
+        java.util.Map<UUID, List<AiCourseStudioDtos.ReviewStudioMaterialDto>> materialsByLesson = new java.util.HashMap<>();
+        for (AiCourseStudioDtos.ReviewStudioMaterialDto mat : chapterMaterials) {
+            materialsByLesson.computeIfAbsent(mat.lessonId(), k -> new java.util.ArrayList<>()).add(mat);
+        }
+
+        List<AiCourseStudioDtos.ReviewStudioLessonDto> lessons = jdbcTemplate.query("""
+                SELECT id, chapter_id, lesson_order, title, content_markdown,
+                       learning_objectives::text AS objectives_text,
+                       review_status, review_notes, reviewed_at, created_at, updated_at
+                FROM public.lessons
+                WHERE chapter_id = ?
+                ORDER BY lesson_order ASC
+                """,
+                (rs, i) -> {
+                    UUID lessonId = JdbcRowMappers.getUuid(rs, "id");
+                    return new AiCourseStudioDtos.ReviewStudioLessonDto(
+                            lessonId,
+                            JdbcRowMappers.getUuid(rs, "chapter_id"),
+                            rs.getInt("lesson_order"),
+                            rs.getString("title"),
+                            rs.getString("content_markdown"),
+                            fromJsonList(rs.getString("objectives_text")),
+                            rs.getString("review_status"),
+                            rs.getString("review_notes"),
+                            JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                            materialsByLesson.getOrDefault(lessonId, List.of()),
+                            JdbcRowMappers.toInstant(rs, "created_at"),
+                            JdbcRowMappers.toInstant(rs, "updated_at"));
+                },
+                chapterId);
+
+        List<CourseStudioDtos.QuestionOptionResponse> chapterOptions = jdbcTemplate.query("""
+                SELECT o.id, o.question_id, o.option_order, o.option_text, o.is_correct, o.is_active, o.created_at
+                FROM public.question_options o
+                JOIN public.assessment_questions q ON q.id = o.question_id
+                JOIN public.assessments a ON a.id = q.assessment_id
+                WHERE a.chapter_id = ?
+                  AND a.assessment_type = 'QUIZ'
+                ORDER BY o.question_id, o.option_order ASC
+                """,
+                (rs, i) -> JdbcRowMappers.mapQuestionOption(rs),
+                chapterId);
+        java.util.Map<UUID, List<CourseStudioDtos.QuestionOptionResponse>> optionsByQuestion = new java.util.HashMap<>();
+        for (CourseStudioDtos.QuestionOptionResponse opt : chapterOptions) {
+            optionsByQuestion.computeIfAbsent(opt.questionId(), k -> new java.util.ArrayList<>()).add(opt);
+        }
+
+        List<CourseStudioDtos.QuestionResponse> chapterQuestions = jdbcTemplate.query("""
+                SELECT q.id, q.assessment_id, q.question_order, q.question_type, q.prompt_markdown,
+                       q.points, q.explanation_markdown, q.is_active, q.created_at, q.updated_at
+                FROM public.assessment_questions q
+                JOIN public.assessments a ON a.id = q.assessment_id
+                WHERE a.chapter_id = ?
+                  AND a.assessment_type = 'QUIZ'
+                ORDER BY q.assessment_id, q.question_order ASC
+                """,
+                (rs, i) -> JdbcRowMappers.mapQuestion(rs, List.of()),
+                chapterId);
+        java.util.Map<UUID, List<CourseStudioDtos.QuestionResponse>> questionsByAssessment = new java.util.HashMap<>();
+        for (CourseStudioDtos.QuestionResponse q : chapterQuestions) {
+            questionsByAssessment.computeIfAbsent(q.assessmentId(), k -> new java.util.ArrayList<>())
+                    .add(new CourseStudioDtos.QuestionResponse(
+                            q.id(), q.assessmentId(), q.questionOrder(), q.questionType(),
+                            q.promptMarkdown(), q.points(), q.explanationMarkdown(), q.isActive(),
+                            q.createdAt(), q.updatedAt(), optionsByQuestion.getOrDefault(q.id(), List.of())));
+        }
+
+        List<AiCourseStudioDtos.ReviewStudioAssessmentDto> assessments = jdbcTemplate.query("""
+                SELECT id, course_version_id, chapter_id, assessment_type, title, instructions_markdown,
+                       passing_score_percent, is_required, is_active, review_status, review_notes, reviewed_at,
+                       coding_problem_id, created_at, updated_at
+                FROM public.assessments
+                WHERE chapter_id = ?
+                ORDER BY created_at ASC, title ASC
+                """,
+                (rs, i) -> {
+                    UUID assessmentId = JdbcRowMappers.getUuid(rs, "id");
+                    String type = rs.getString("assessment_type");
+                    UUID codingProblemId = JdbcRowMappers.getUuid(rs, "coding_problem_id");
+                    AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = codingProblemId == null
+                            ? null
+                            : findReviewCodingProblem(codingProblemId).orElse(null);
+                    List<CourseStudioDtos.QuestionResponse> questions = "QUIZ".equals(type)
+                            ? questionsByAssessment.getOrDefault(assessmentId, List.of())
+                            : List.of();
+                    return new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                            assessmentId,
+                            JdbcRowMappers.getUuid(rs, "course_version_id"),
+                            JdbcRowMappers.getUuid(rs, "chapter_id"),
+                            type,
+                            rs.getString("title"),
+                            CodingTextFormatter.formatProse(rs.getString("instructions_markdown")),
+                            rs.getInt("passing_score_percent"),
+                            rs.getBoolean("is_required"),
+                            rs.getBoolean("is_active"),
+                            rs.getString("review_status"),
+                            rs.getString("review_notes"),
+                            JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                            codingProblemId,
+                            cp,
+                            questions,
+                            JdbcRowMappers.toInstant(rs, "created_at"),
+                            JdbcRowMappers.toInstant(rs, "updated_at"));
+                },
+                chapterId);
+
+        return Optional.of(new AiCourseStudioDtos.ReviewStudioChapterDto(
+                ch.id(), ch.courseVersionId(), ch.lineageId(), ch.chapterOrder(), ch.title(), ch.summary(),
+                ch.learningObjectives(), ch.topicsCovered(), ch.estimatedLearningMinutes(),
+                ch.reviewStatus(), ch.reviewNotes(), ch.reviewedAt(),
+                lessons, assessments, List.of(), ch.createdAt(), ch.updatedAt()));
+    }
+
+    public Optional<AiCourseStudioDtos.ReviewStudioLessonDto> loadReviewLessonById(UUID lessonId) {
+        List<AiCourseStudioDtos.ReviewStudioLessonDto> rows = jdbcTemplate.query("""
+                SELECT id, chapter_id, lesson_order, title, content_markdown,
+                       learning_objectives::text AS objectives_text,
+                       review_status, review_notes, reviewed_at, created_at, updated_at
+                FROM public.lessons
+                WHERE id = ?
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioLessonDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "chapter_id"),
+                        rs.getInt("lesson_order"),
+                        rs.getString("title"),
+                        rs.getString("content_markdown"),
+                        fromJsonList(rs.getString("objectives_text")),
+                        rs.getString("review_status"),
+                        rs.getString("review_notes"),
+                        JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                        List.of(),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                lessonId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        AiCourseStudioDtos.ReviewStudioLessonDto l = rows.get(0);
+        return Optional.of(new AiCourseStudioDtos.ReviewStudioLessonDto(
+                l.id(), l.chapterId(), l.lessonOrder(), l.title(), l.contentMarkdown(),
+                l.learningObjectives(), l.reviewStatus(), l.reviewNotes(), l.reviewedAt(),
+                loadReviewMaterials(lessonId), l.createdAt(), l.updatedAt()));
+    }
+
+    public Optional<AiCourseStudioDtos.ReviewStudioAssessmentDto> loadReviewAssessmentById(UUID assessmentId) {
+        record BaseAssessment(
+                UUID id, UUID versionId, UUID chapterId, String type, String title, String instructions,
+                int passingScore, boolean isRequired, boolean isActive,
+                String reviewStatus, String reviewNotes, Instant reviewedAt, UUID codingProblemId,
+                Instant createdAt, Instant updatedAt) {
+        }
+        List<BaseAssessment> rows = jdbcTemplate.query("""
+                SELECT id, course_version_id, chapter_id, assessment_type, title, instructions_markdown,
+                       passing_score_percent, is_required, is_active, review_status, review_notes, reviewed_at,
+                       coding_problem_id, created_at, updated_at
+                FROM public.assessments
+                WHERE id = ?
+                """,
+                (rs, i) -> new BaseAssessment(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "course_version_id"),
+                        JdbcRowMappers.getUuid(rs, "chapter_id"),
+                        rs.getString("assessment_type"),
+                        rs.getString("title"),
+                        rs.getString("instructions_markdown"),
+                        rs.getInt("passing_score_percent"),
+                        rs.getBoolean("is_required"),
+                        rs.getBoolean("is_active"),
+                        rs.getString("review_status"),
+                        rs.getString("review_notes"),
+                        JdbcRowMappers.toInstant(rs, "reviewed_at"),
+                        JdbcRowMappers.getUuid(rs, "coding_problem_id"),
+                        JdbcRowMappers.toInstant(rs, "created_at"),
+                        JdbcRowMappers.toInstant(rs, "updated_at")),
+                assessmentId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        BaseAssessment a = rows.get(0);
+        AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = a.codingProblemId() == null
+                ? null
+                : findReviewCodingProblem(a.codingProblemId()).orElse(null);
+        List<CourseStudioDtos.QuestionResponse> questions = List.of();
+        if ("QUIZ".equals(a.type())) {
+            List<CourseStudioDtos.QuestionOptionResponse> allOpts = jdbcTemplate.query("""
+                    SELECT o.id, o.question_id, o.option_order, o.option_text, o.is_correct, o.is_active, o.created_at
+                    FROM public.question_options o
+                    JOIN public.assessment_questions q ON q.id = o.question_id
+                    WHERE q.assessment_id = ?
+                    ORDER BY o.question_id, o.option_order ASC
+                    """,
+                    (rs, i) -> JdbcRowMappers.mapQuestionOption(rs),
+                    assessmentId);
+            java.util.Map<UUID, List<CourseStudioDtos.QuestionOptionResponse>> optsByQ = new java.util.HashMap<>();
+            for (CourseStudioDtos.QuestionOptionResponse opt : allOpts) {
+                optsByQ.computeIfAbsent(opt.questionId(), k -> new java.util.ArrayList<>()).add(opt);
+            }
+            questions = jdbcTemplate.query("""
+                    SELECT id, assessment_id, question_order, question_type, prompt_markdown,
+                           points, explanation_markdown, is_active, created_at, updated_at
+                    FROM public.assessment_questions
+                    WHERE assessment_id = ?
+                    ORDER BY question_order ASC
+                    """,
+                    (rs, i) -> JdbcRowMappers.mapQuestion(rs, List.of()),
+                    assessmentId).stream()
+                    .map(q -> new CourseStudioDtos.QuestionResponse(
+                            q.id(), q.assessmentId(), q.questionOrder(), q.questionType(),
+                            q.promptMarkdown(), q.points(), q.explanationMarkdown(), q.isActive(),
+                            q.createdAt(), q.updatedAt(), optsByQ.getOrDefault(q.id(), List.of())))
+                    .toList();
+        }
+        return Optional.of(new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                a.id(), a.versionId(), a.chapterId(), a.type(), a.title(),
+                CodingTextFormatter.formatProse(a.instructions()),
+                a.passingScore(), a.isRequired(), a.isActive(), a.reviewStatus(), a.reviewNotes(),
+                a.reviewedAt(), a.codingProblemId(), cp, questions, a.createdAt(), a.updatedAt()));
+    }
+
     private static long elapsedReviewMs(long startedNanos) {
         return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
     }
