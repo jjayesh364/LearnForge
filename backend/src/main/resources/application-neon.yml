@@ -1,7 +1,7 @@
 # Isolated Neon PostgreSQL profile (activated only via SPRING_PROFILES_ACTIVE=neon)
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}&connectTimeout=${DB_CONNECT_TIMEOUT_SECONDS:10}&socketTimeout=${DB_SOCKET_TIMEOUT_SECONDS:30}
     username: ${DB_USERNAME:assessment_app}
     password: ${DB_PASSWORD}
     hikari:
@@ -19,13 +19,13 @@ app:
     triple-pool:
       enabled: ${DB_TRIPLE_POOL_ENABLED:true}
     faculty:
-      url: ${DB_FACULTY_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}}
+      url: ${DB_FACULTY_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}&connectTimeout=${DB_CONNECT_TIMEOUT_SECONDS:10}&socketTimeout=${DB_SOCKET_TIMEOUT_SECONDS:30}}
       username: ${DB_FACULTY_USERNAME:assessment_faculty}
       password: ${DB_FACULTY_PASSWORD}
       maximum-pool-size: ${DB_FACULTY_POOL_MAX_SIZE:8}
       minimum-idle: ${DB_FACULTY_POOL_MIN_IDLE:1}
     student:
-      url: ${DB_STUDENT_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}}
+      url: ${DB_STUDENT_URL:jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:neondb}?sslmode=${DB_SSL_MODE:require}&connectTimeout=${DB_CONNECT_TIMEOUT_SECONDS:10}&socketTimeout=${DB_SOCKET_TIMEOUT_SECONDS:30}}
       username: ${DB_STUDENT_USERNAME:assessment_student}
       password: ${DB_STUDENT_PASSWORD}
       maximum-pool-size: ${DB_STUDENT_POOL_MAX_SIZE:12}
