@@ -372,7 +372,30 @@ public final class CourseStudioDtos {
             Instant expiresAt,
             Instant revokedAt,
             UUID revokedByAdminUserId,
-            String notes) {
+            String notes,
+            String facultyIdentifier,
+            String facultyName) {
+        public EditPermissionResponse(
+                UUID id,
+                UUID courseId,
+                UUID courseVersionId,
+                UUID facultyUserId,
+                UUID grantedByAdminUserId,
+                String status,
+                Instant grantedAt,
+                Instant expiresAt,
+                Instant revokedAt,
+                UUID revokedByAdminUserId,
+                String notes) {
+            this(id, courseId, courseVersionId, facultyUserId, grantedByAdminUserId, status,
+                    grantedAt, expiresAt, revokedAt, revokedByAdminUserId, notes, null, null);
+        }
+
+        public EditPermissionResponse withFacultyInfo(String facultyIdentifier, String facultyName) {
+            return new EditPermissionResponse(
+                    id, courseId, courseVersionId, facultyUserId, grantedByAdminUserId, status,
+                    grantedAt, expiresAt, revokedAt, revokedByAdminUserId, notes, facultyIdentifier, facultyName);
+        }
     }
 
     public record CreateAiGenerationJobRequest(

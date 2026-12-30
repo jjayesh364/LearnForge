@@ -78,7 +78,7 @@ public class AdminGroupService {
     @Transactional(readOnly = true)
     public List<ControlPlaneDtos.StudentGroupMemberResponse> listMembers(UUID groupId) {
         getGroup(groupId);
-        return repository.listGroupMembers(groupId);
+        return enrichMembersWithRegistrationNumbers(repository.listGroupMembers(groupId));
     }
 
     @Transactional
@@ -104,7 +104,19 @@ public class AdminGroupService {
                 groupId.toString(),
                 Map.of("operation", "ADD_MEMBER", "studentUserId", request.studentUserId().toString()),
                 ipAddress);
-        return member;
+        return enrichMembersWithRegistrationNumbers(List.of(member)).get(0);
+    }
+
+    private List<ControlPlaneDtos.StudentGroupMemberResponse> enrichMembersWithRegistrationNumbers(
+            List<ControlPlaneDtos.StudentGroupMemberResponse> rows) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        Map<UUID, String> regMap = repository.findRegistrationNumbersByUserIds(
+                rows.stream().map(ControlPlaneDtos.StudentGroupMemberResponse::studentUserId).toList());
+        return rows.stream()
+                .map(r -> r.withStudentRegistrationNumber(regMap.get(r.studentUserId())))
+                .toList();
     }
 
     @Transactional

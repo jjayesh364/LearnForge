@@ -55,12 +55,27 @@ export interface UserDetailResponse {
 export interface AuditLogResponse {
   id: string;
   actorUserId: string | null;
+  actorDisplay?: string | null;
   action: string;
   entityType: string;
   entityId: string | null;
+  entityDisplay?: string | null;
   details: string | null;
   ipAddress: string | null;
   createdAt: string;
+}
+
+export interface AdminAttemptLookupResponse {
+  id: string;
+  studentRegistrationNumber: string | null;
+  studentName: string;
+  courseCode: string;
+  offeringTitle: string;
+  chapterTitle: string;
+  assessmentTitle: string;
+  scorePercent: number;
+  passed: boolean;
+  submittedAt: string | null;
 }
 
 export interface AdminDashboardResponse {
@@ -385,6 +400,8 @@ export interface EditPermissionResponse {
   courseId: string;
   courseVersionId?: string | null;
   facultyUserId: string;
+  facultyIdentifier?: string | null;
+  facultyName?: string | null;
   grantedByAdminUserId: string;
   status: string;
   grantedAt: string;
@@ -566,6 +583,8 @@ export interface OfferingFacultyAssignmentResponse {
   id: string;
   offeringId: string;
   facultyUserId: string;
+  facultyIdentifier?: string | null;
+  facultyName?: string | null;
   assignmentRole: string;
   assignmentSource: string;
   status: string;
@@ -602,6 +621,7 @@ export interface StudentGroupMemberResponse {
   id: string;
   groupId: string;
   studentUserId: string;
+  studentRegistrationNumber?: string | null;
   status: string;
   addedByUserId: string;
   addedAt: string;
@@ -728,6 +748,7 @@ export interface AttemptMonitoringResponse {
   offeringVersionId: string;
   enrollmentId: string;
   studentUserId: string;
+  studentRegistrationNumber?: string | null;
   status: string;
   rawScore: number | null;
   maxScore: number | null;
@@ -744,6 +765,7 @@ export interface CodingSubmissionMonitoringResponse {
   problemId: string;
   assessmentId: string;
   studentUserId: string;
+  studentRegistrationNumber?: string | null;
   offeringId: string;
   offeringVersionId: string;
   enrollmentId: string;

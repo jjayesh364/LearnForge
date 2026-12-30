@@ -456,8 +456,16 @@ export function AdminCourseStudioPage() {
                     columns={[
                       {
                         id: 'faculty',
-                        header: 'Faculty UUID',
-                        cell: (p) => <span className="font-mono text-xs">{p.facultyUserId}</span>,
+                        header: 'Faculty Identifier',
+                        cell: (p) => (
+                          <span className="font-mono text-xs">
+                            {p.facultyIdentifier
+                              ? p.facultyName
+                                ? `${p.facultyIdentifier} (${p.facultyName})`
+                                : p.facultyIdentifier
+                              : (p.facultyName ?? '—')}
+                          </span>
+                        ),
                       },
                       {
                         id: 'scope',
@@ -725,7 +733,7 @@ export function AdminCourseStudioPage() {
         title="Revoke Faculty Edit Permission?"
         description={
           permToRevoke
-            ? `Immediately revoke DRAFT edit permission for faculty UUID ${permToRevoke.facultyUserId}?`
+            ? `Immediately revoke DRAFT edit permission for faculty ${permToRevoke.facultyIdentifier ?? permToRevoke.facultyName ?? 'account'}?`
             : ''
         }
         confirmLabel="Revoke Access"

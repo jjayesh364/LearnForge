@@ -540,7 +540,9 @@ export function FacultyLandingPage() {
                                     key={m.id}
                                     className="flex items-center justify-between border-b border-sand-line/60 py-1 last:border-b-0"
                                   >
-                                    <span className="font-mono text-charcoal">{m.studentUserId}</span>
+                                    <span className="font-mono text-charcoal">
+                                      {m.studentRegistrationNumber ?? '—'}
+                                    </span>
                                     <StatusPill
                                       label={m.status}
                                       tone={m.status === 'ACTIVE' ? 'success' : 'neutral'}
@@ -559,7 +561,7 @@ export function FacultyLandingPage() {
                 <Card className="rounded-2xl">
                   <CardHeader>
                     <div>
-                      <CardTitle className="text-base">Enrolled Roster (UUID-Scoped)</CardTitle>
+                      <CardTitle className="text-base">Enrolled Roster</CardTitle>
                       <CardDescription>
                         Active and historical enrollments isolated to this offering.
                       </CardDescription>
@@ -574,8 +576,10 @@ export function FacultyLandingPage() {
                         columns={[
                           {
                             id: 'student',
-                            header: 'Student ID',
-                            cell: (row) => <span className="font-mono text-xs">{row.studentUserId}</span>,
+                            header: 'Registration Number',
+                            cell: (row) => (
+                              <span className="font-mono text-xs">{row.studentRegistrationNumber ?? '—'}</span>
+                            ),
                           },
                           {
                             id: 'status',
@@ -822,17 +826,19 @@ export function FacultyLandingPage() {
                   <CardHeader>
                     <div>
                       <CardTitle className="text-base">Quiz Attempts</CardTitle>
-                      <CardDescription>Auto-graded and effective scores by student UUID.</CardDescription>
+                      <CardDescription>Auto-graded and effective scores by student registration number.</CardDescription>
                     </div>
                   </CardHeader>
                   <CardContent>
                     <DataTable
-                      caption="Quiz attempts by student UUID"
+                      caption="Quiz attempts by student"
                       columns={[
                         {
                           id: 'student',
-                          header: 'Student ID',
-                          cell: (a) => <span className="font-mono text-xs">{a.studentUserId}</span>,
+                          header: 'Registration Number',
+                          cell: (a) => (
+                            <span className="font-mono text-xs">{a.studentRegistrationNumber ?? '—'}</span>
+                          ),
                         },
                         {
                           id: 'chapter',
@@ -875,17 +881,19 @@ export function FacultyLandingPage() {
                   <CardHeader>
                     <div>
                       <CardTitle className="text-base">Coding Lab Submissions</CardTitle>
-                      <CardDescription>Java 21 coding assessment summaries by student UUID.</CardDescription>
+                      <CardDescription>Java 21 coding assessment summaries by student registration number.</CardDescription>
                     </div>
                   </CardHeader>
                   <CardContent>
                     <DataTable
-                      caption="Coding lab submissions by student UUID"
+                      caption="Coding lab submissions by student"
                       columns={[
                         {
                           id: 'student',
-                          header: 'Student ID',
-                          cell: (s) => <span className="font-mono text-xs">{s.studentUserId}</span>,
+                          header: 'Registration Number',
+                          cell: (s) => (
+                            <span className="font-mono text-xs">{s.studentRegistrationNumber ?? '—'}</span>
+                          ),
                         },
                         {
                           id: 'file',

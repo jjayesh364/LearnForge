@@ -84,7 +84,28 @@ public final class ControlPlaneDtos {
             String status,
             UUID assignedByUserId,
             Instant createdAt,
-            Instant removedAt) {
+            Instant removedAt,
+            String facultyIdentifier,
+            String facultyName) {
+        public OfferingFacultyAssignmentResponse(
+                UUID id,
+                UUID offeringId,
+                UUID facultyUserId,
+                String assignmentRole,
+                String assignmentSource,
+                String status,
+                UUID assignedByUserId,
+                Instant createdAt,
+                Instant removedAt) {
+            this(id, offeringId, facultyUserId, assignmentRole, assignmentSource, status,
+                    assignedByUserId, createdAt, removedAt, null, null);
+        }
+
+        public OfferingFacultyAssignmentResponse withFacultyInfo(String facultyIdentifier, String facultyName) {
+            return new OfferingFacultyAssignmentResponse(
+                    id, offeringId, facultyUserId, assignmentRole, assignmentSource, status,
+                    assignedByUserId, createdAt, removedAt, facultyIdentifier, facultyName);
+        }
     }
 
     public record OfferingResponse(
@@ -149,7 +170,23 @@ public final class ControlPlaneDtos {
             String status,
             UUID addedByUserId,
             Instant addedAt,
-            Instant removedAt) {
+            Instant removedAt,
+            String studentRegistrationNumber) {
+        public StudentGroupMemberResponse(
+                UUID id,
+                UUID groupId,
+                UUID studentUserId,
+                String status,
+                UUID addedByUserId,
+                Instant addedAt,
+                Instant removedAt) {
+            this(id, groupId, studentUserId, status, addedByUserId, addedAt, removedAt, null);
+        }
+
+        public StudentGroupMemberResponse withStudentRegistrationNumber(String registrationNumber) {
+            return new StudentGroupMemberResponse(
+                    id, groupId, studentUserId, status, addedByUserId, addedAt, removedAt, registrationNumber);
+        }
     }
 
     public record MapGroupToOfferingRequest(
@@ -297,6 +334,19 @@ public final class ControlPlaneDtos {
             Instant adjustedAt) {
     }
 
+    public record AdminAttemptLookupResponse(
+            UUID id,
+            String studentRegistrationNumber,
+            String studentName,
+            String courseCode,
+            String offeringTitle,
+            String chapterTitle,
+            String assessmentTitle,
+            int scorePercent,
+            boolean passed,
+            Instant submittedAt) {
+    }
+
     public record StudentUnlockProgressResponse(
             UUID id,
             UUID enrollmentId,
@@ -326,7 +376,36 @@ public final class ControlPlaneDtos {
             Integer adjustedScorePercent,
             Boolean adjustedPassed,
             Instant startedAt,
-            Instant submittedAt) {
+            Instant submittedAt,
+            String studentRegistrationNumber) {
+        public AttemptMonitoringResponse(
+                UUID id,
+                UUID assessmentId,
+                UUID chapterId,
+                UUID offeringId,
+                UUID offeringVersionId,
+                UUID enrollmentId,
+                UUID studentUserId,
+                String status,
+                BigDecimal rawScore,
+                BigDecimal maxScore,
+                int scorePercent,
+                boolean passed,
+                Integer adjustedScorePercent,
+                Boolean adjustedPassed,
+                Instant startedAt,
+                Instant submittedAt) {
+            this(id, assessmentId, chapterId, offeringId, offeringVersionId, enrollmentId, studentUserId,
+                    status, rawScore, maxScore, scorePercent, passed, adjustedScorePercent, adjustedPassed,
+                    startedAt, submittedAt, null);
+        }
+
+        public AttemptMonitoringResponse withStudentRegistrationNumber(String registrationNumber) {
+            return new AttemptMonitoringResponse(
+                    id, assessmentId, chapterId, offeringId, offeringVersionId, enrollmentId, studentUserId,
+                    status, rawScore, maxScore, scorePercent, passed, adjustedScorePercent, adjustedPassed,
+                    startedAt, submittedAt, registrationNumber);
+        }
     }
 
     public record CodingSubmissionMonitoringResponse(
@@ -345,7 +424,36 @@ public final class ControlPlaneDtos {
             boolean passed,
             Instant submittedAt,
             Instant startedAt,
-            Instant completedAt) {
+            Instant completedAt,
+            String studentRegistrationNumber) {
+        public CodingSubmissionMonitoringResponse(
+                UUID id,
+                UUID problemId,
+                UUID assessmentId,
+                UUID studentUserId,
+                UUID offeringId,
+                UUID offeringVersionId,
+                UUID enrollmentId,
+                String fileName,
+                String status,
+                int passedCount,
+                int totalCount,
+                int scorePercent,
+                boolean passed,
+                Instant submittedAt,
+                Instant startedAt,
+                Instant completedAt) {
+            this(id, problemId, assessmentId, studentUserId, offeringId, offeringVersionId, enrollmentId,
+                    fileName, status, passedCount, totalCount, scorePercent, passed,
+                    submittedAt, startedAt, completedAt, null);
+        }
+
+        public CodingSubmissionMonitoringResponse withStudentRegistrationNumber(String registrationNumber) {
+            return new CodingSubmissionMonitoringResponse(
+                    id, problemId, assessmentId, studentUserId, offeringId, offeringVersionId, enrollmentId,
+                    fileName, status, passedCount, totalCount, scorePercent, passed,
+                    submittedAt, startedAt, completedAt, registrationNumber);
+        }
     }
 
     public record OfferingProgressResponse(

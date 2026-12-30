@@ -15,6 +15,7 @@ import { Tabs, type TabItem } from '../components/ui/Tabs';
 import { adminService } from '../services/adminService';
 import { courseStudioService } from '../services/courseStudioService';
 import type {
+  AdminAttemptLookupResponse,
   CourseVersionResponse,
   EnrollmentResponse,
   OfferingResponse,
@@ -62,6 +63,9 @@ export function AdminOfferingsPage() {
   const [transferToId, setTransferToId] = useState('');
   const [transferReason, setTransferReason] = useState('');
 
+  const [adjustStudentRegNo, setAdjustStudentRegNo] = useState('');
+  const [foundAttempts, setFoundAttempts] = useState<AdminAttemptLookupResponse[]>([]);
+  const [attemptLookupSearched, setAttemptLookupSearched] = useState(false);
   const [adjustAttemptId, setAdjustAttemptId] = useState('');
   const [adjustScore, setAdjustScore] = useState(85);
   const [adjustPassed, setAdjustPassed] = useState(true);
@@ -357,6 +361,25 @@ export function AdminOfferingsPage() {
     onError: (err) => handleErr(err, 'Failed to execute student transfer.'),
   });
 
+  const lookupAttemptsMutation = useMutation({
+    mutationFn: () =>
+      courseStudioService.listSubmittedAttemptsByRegistrationNumber(
+        selectedOffering!.id,
+        adjustStudentRegNo.trim(),
+      ),
+    onSuccess: (attempts) => {
+      setFoundAttempts(attempts);
+      setAttemptLookupSearched(true);
+      setAdjustAttemptId(attempts.length === 1 ? attempts[0].id : '');
+    },
+    onError: (err) => {
+      setFoundAttempts([]);
+      setAttemptLookupSearched(false);
+      setAdjustAttemptId('');
+      handleErr(err, 'Unable to look up submitted attempts.');
+    },
+  });
+
   const adjustAttemptMutation = useMutation({
     mutationFn: () =>
       courseStudioService.adjustAttemptScore(adjustAttemptId, {
@@ -588,7 +611,13 @@ export function AdminOfferingsPage() {
                             key={f.id}
                             className="flex items-center justify-between rounded border border-sand-line bg-sand-soft px-2.5 py-1.5"
                           >
-                            <span className="font-mono">{f.facultyUserId}</span>
+                            <span className="font-mono">
+                              {f.facultyIdentifier
+                                ? f.facultyName
+                                  ? `${f.facultyIdentifier} (${f.facultyName})`
+                                  : f.facultyIdentifier
+                                : (f.facultyName ?? '—')}
+                            </span>
                             <Button
                               size="sm"
                               variant="ghost"
@@ -832,8 +861,10 @@ export function AdminOfferingsPage() {
                     columns={[
                       {
                         id: 'student',
-                        header: 'Student UUID',
-                        cell: (m) => <span className="font-mono text-xs">{m.studentUserId}</span>,
+                        header: 'Registration Number',
+                        cell: (m) => (
+                          <span className="font-mono text-xs">{m.studentRegistrationNumber ?? '—'}</span>
+                        ),
                       },
                       {
                         id: 'status',
@@ -982,8 +1013,10 @@ export function AdminOfferingsPage() {
                     columns={[
                       {
                         id: 'student',
-                        header: 'Student UUID',
-                        cell: (e) => <span className="font-mono text-xs">{e.studentUserId}</span>,
+                        header: 'Registration Number',
+                        cell: (e) => (
+                          <span className="font-mono text-xs">{e.studentRegistrationNumber ?? '—'}</span>
+                        ),
                       },
                       {
                         id: 'status',
@@ -1107,7 +1140,7 @@ export function AdminOfferingsPage() {
                   <CardHeader>
                     <CardTitle>Admin Attempt Score Adjustment</CardTitle>
                     <CardDescription>
-                      Record an audited manual override against a submitted quiz attempt UUID.
+                      Look up a student&apos;s submitted quiz attempt by registration number and record an audited manual override.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -1118,14 +1151,66 @@ export function AdminOfferingsPage() {
                       }}
                       className="space-y-2"
                     >
-                      <input
-                        aria-label="Quiz attempt UUID"
-                        required
-                        placeholder="Quiz attempt UUID"
-                        value={adjustAttemptId}
-                        onChange={(e) => setAdjustAttemptId(e.target.value)}
-                        className="w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 font-mono text-sm"
-                      />
+                      <div className="flex gap-2">
+                        <input
+                          aria-label="Student registration number for score adjustment"
+                          placeholder="Student registration number (e.g. 2502050107)"
+                          value={adjustStudentRegNo}
+                          onChange={(e) => {
+                            setAdjustStudentRegNo(e.target.value);
+                            setFoundAttempts([]);
+                            setAttemptLookupSearched(false);
+                            setAdjustAttemptId('');
+                          }}
+                          className="flex-1 rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 font-mono text-sm"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!adjustStudentRegNo.trim() || lookupAttemptsMutation.isPending}
+                          onClick={() => lookupAttemptsMutation.mutate()}
+                        >
+                          Find Attempts
+                        </Button>
+                      </div>
+
+                      {attemptLookupSearched && foundAttempts.length === 0 ? (
+                        <p className="text-xs text-charcoal-muted">
+                          No submitted quiz attempts found for that registration number in this offering.
+                        </p>
+                      ) : null}
+
+                      {foundAttempts.length === 1 ? (
+                        <div className="rounded-control border border-sand-line bg-sand-soft px-2.5 py-2 text-xs text-charcoal">
+                          Selected: <span className="font-semibold">{foundAttempts[0].assessmentTitle}</span> ·{' '}
+                          {foundAttempts[0].chapterTitle} · {foundAttempts[0].scorePercent}% (
+                          {foundAttempts[0].passed ? 'Passed' : 'Not passed'})
+                          {foundAttempts[0].submittedAt
+                            ? ` · ${new Date(foundAttempts[0].submittedAt).toLocaleString()}`
+                            : ''}
+                        </div>
+                      ) : null}
+
+                      {foundAttempts.length > 1 ? (
+                        <select
+                          aria-label="Select submitted quiz attempt"
+                          required
+                          value={adjustAttemptId}
+                          onChange={(e) => setAdjustAttemptId(e.target.value)}
+                          className="w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-sm"
+                        >
+                          <option value="">Multiple attempts found — select exact attempt...</option>
+                          {foundAttempts.map((att) => (
+                            <option key={att.id} value={att.id}>
+                              {att.assessmentTitle} · {att.chapterTitle} · {att.scorePercent}% (
+                              {att.passed ? 'Passed' : 'Not passed'})
+                              {att.submittedAt ? ` · ${new Date(att.submittedAt).toLocaleString()}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+
                       <div className="flex items-center gap-3">
                         <input
                           aria-label="Adjusted score percentage"
@@ -1154,7 +1239,11 @@ export function AdminOfferingsPage() {
                         onChange={(e) => setAdjustReason(e.target.value)}
                         className="w-full rounded-control border border-sand-strong bg-cream px-2.5 py-1.5 text-sm"
                       />
-                      <Button type="submit" size="sm" disabled={adjustAttemptMutation.isPending}>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={!adjustAttemptId || adjustAttemptMutation.isPending}
+                      >
                         Record Adjustment
                       </Button>
                     </form>

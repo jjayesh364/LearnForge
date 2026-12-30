@@ -226,15 +226,17 @@ export function FacultyControlPlanePage() {
 
   const enrollDirectMutation = useMutation({
     mutationFn: () =>
-      facultyControlPlaneService.enrollStudentDirect(selectedOffering!.id, directStudentUuid.trim()),
+      facultyControlPlaneService.enrollStudentDirect(selectedOffering!.id, {
+        registrationNumber: directStudentUuid.trim(),
+      }),
     onSuccess: async () => {
       setDirectStudentUuid('');
-      setFeedback({ variant: 'success', message: 'Enrolled student UUID into offering.' });
+      setFeedback({ variant: 'success', message: 'Enrolled student into offering.' });
       await queryClient.invalidateQueries({
         queryKey: ['faculty', 'enrollments', selectedOffering?.id],
       });
     },
-    onError: (err) => handleErr(err, 'Unable to enroll student UUID.'),
+    onError: (err) => handleErr(err, 'Unable to enroll student.'),
   });
 
   const dropEnrollmentMutation = useMutation({
@@ -256,7 +258,7 @@ export function FacultyControlPlanePage() {
   const transferMutation = useMutation({
     mutationFn: () =>
       facultyControlPlaneService.transferStudent({
-        studentUserId: transferStudentUuid.trim(),
+        registrationNumber: transferStudentUuid.trim(),
         fromOfferingId: transferFromId,
         toOfferingId: transferToId,
         reason: transferReason || undefined,
@@ -610,7 +612,7 @@ export function FacultyControlPlanePage() {
                 <div className="space-y-4">
                   <div className="space-y-2 rounded-card border border-sand-line bg-cream p-3">
                     <p className="text-xs font-bold uppercase text-charcoal-muted">
-                      Map Student Group / Direct UUID Enrollment (Privacy Protected)
+                      Map Student Group / Direct Student Enrollment
                     </p>
                     <form
                       onSubmit={(e) => {
@@ -676,15 +678,15 @@ export function FacultyControlPlanePage() {
                       className="flex gap-2 border-t border-sand-line pt-2"
                     >
                       <input
-                        aria-label="Student UUID for direct enrollment"
+                        aria-label="Student Registration Number for direct enrollment"
                         required
-                        placeholder="Student UUID (00000000-...)"
+                        placeholder="Student Registration Number (e.g. 2502050107)"
                         value={directStudentUuid}
                         onChange={(e) => setDirectStudentUuid(e.target.value)}
                         className="flex-1 rounded-control border border-sand-strong bg-cream px-2 py-1 font-mono text-xs"
                       />
                       <Button type="submit" size="sm">
-                        Enroll UUID
+                        Enroll Student
                       </Button>
                     </form>
 
@@ -693,8 +695,10 @@ export function FacultyControlPlanePage() {
                       columns={[
                         {
                           id: 'studentUuid',
-                          header: 'Student UUID',
-                          cell: (e) => <span className="font-mono text-xs">{e.studentUserId}</span>,
+                          header: 'Registration Number',
+                          cell: (e) => (
+                            <span className="font-mono text-xs">{e.studentRegistrationNumber ?? '—'}</span>
+                          ),
                         },
                         {
                           id: 'status',
@@ -724,7 +728,7 @@ export function FacultyControlPlanePage() {
                       data={enrollmentsQuery.data ?? []}
                       getRowKey={(e) => e.id}
                       emptyTitle="No student enrollments yet"
-                      emptyDescription="Map a student group or enroll a student UUID directly."
+                      emptyDescription="Map a student group or enroll a student by registration number."
                     />
                   </div>
 
@@ -740,9 +744,9 @@ export function FacultyControlPlanePage() {
                       Joint-Offering Student Transfer
                     </p>
                     <input
-                      aria-label="Student UUID for transfer"
+                      aria-label="Student Registration Number for transfer"
                       required
-                      placeholder="Student UUID"
+                      placeholder="Student Registration Number"
                       value={transferStudentUuid}
                       onChange={(e) => setTransferStudentUuid(e.target.value)}
                       className="w-full rounded-control border border-sand-strong bg-cream px-2 py-1 font-mono text-xs"
@@ -797,13 +801,13 @@ export function FacultyControlPlanePage() {
     },
     {
       id: 'progress',
-      label: 'Offering Progress (UUID-Only)',
+      label: 'Offering Progress',
       content: selectedOffering ? (
         <Card>
           <CardHeader>
             <CardTitle>Student Progress — {selectedOffering.title}</CardTitle>
             <CardDescription>
-              Directory isolation guarantees only Student UUIDs are exposed from the Faculty pool.
+              Student progression and assessment monitoring for this offering.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -846,8 +850,10 @@ export function FacultyControlPlanePage() {
               columns={[
                 {
                   id: 'student',
-                  header: 'Student UUID',
-                  cell: (a) => <span className="font-mono text-xs">{a.studentUserId}</span>,
+                  header: 'Registration Number',
+                  cell: (a) => (
+                    <span className="font-mono text-xs">{a.studentRegistrationNumber ?? '—'}</span>
+                  ),
                 },
                 {
                   id: 'score',
@@ -877,7 +883,7 @@ export function FacultyControlPlanePage() {
               data={progressQuery.data?.quizAttempts ?? []}
               getRowKey={(a) => a.id}
               emptyTitle="No quiz attempts recorded yet"
-              emptyDescription="Student quiz attempts for this offering will appear here with UUIDs only."
+              emptyDescription="Student quiz attempts for this offering will appear here."
             />
           </CardContent>
         </Card>
@@ -885,7 +891,7 @@ export function FacultyControlPlanePage() {
         <EmptyState
           icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
           title="Select an offering"
-          description="Select an authorized offering in the first tab to monitor UUID progress."
+          description="Select an authorized offering in the first tab to monitor student progress."
         />
       ),
     },

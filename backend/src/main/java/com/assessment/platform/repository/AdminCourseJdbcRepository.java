@@ -210,6 +210,11 @@ public class AdminCourseJdbcRepository {
                 courseId);
     }
 
+    public java.util.Map<UUID, AdminOfferingAndGroupJdbcRepository.FacultyProfile> findFacultyProfilesByUserIds(
+            java.util.Collection<UUID> userIds) {
+        return AdminOfferingAndGroupJdbcRepository.findFacultyProfilesByUserIds(jdbcTemplate, userIds);
+    }
+
     public Optional<CourseStudioDtos.EditPermissionResponse> findEditPermissionById(UUID permissionId) {
         List<CourseStudioDtos.EditPermissionResponse> rows = jdbcTemplate.query("""
                 SELECT id, course_id, course_version_id, faculty_user_id, granted_by_admin_user_id, status,

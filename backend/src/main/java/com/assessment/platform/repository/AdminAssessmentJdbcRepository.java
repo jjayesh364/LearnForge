@@ -636,6 +636,48 @@ public class AdminAssessmentJdbcRepository {
                 attemptId);
     }
 
+    public List<ControlPlaneDtos.AdminAttemptLookupResponse> listSubmittedAttemptsForOfferingByStudent(
+            UUID offeringId,
+            UUID studentUserId) {
+        return jdbcTemplate.query("""
+                SELECT aa.id,
+                       u.registration_number AS student_registration_number,
+                       u.name AS student_name,
+                       c.code AS course_code,
+                       co.title AS offering_title,
+                       ch.title AS chapter_title,
+                       a.title AS assessment_title,
+                       aa.score_percent,
+                       aa.passed,
+                       aa.submitted_at
+                FROM public.assessment_attempts aa
+                JOIN public.users u ON u.id = aa.student_user_id
+                JOIN public.course_offerings co ON co.id = aa.offering_id
+                JOIN public.courses c ON c.id = co.course_id
+                JOIN public.chapters ch ON ch.id = aa.chapter_id
+                JOIN public.assessments a ON a.id = aa.assessment_id
+                WHERE aa.offering_id = ?
+                  AND aa.student_user_id = ?
+                  AND aa.status = 'SUBMITTED'
+                ORDER BY aa.submitted_at DESC NULLS LAST, aa.started_at DESC
+                """,
+                (rs, i) -> new ControlPlaneDtos.AdminAttemptLookupResponse(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("student_registration_number"),
+                        rs.getString("student_name"),
+                        rs.getString("course_code"),
+                        rs.getString("offering_title"),
+                        rs.getString("chapter_title"),
+                        rs.getString("assessment_title"),
+                        rs.getInt("score_percent"),
+                        rs.getBoolean("passed"),
+                        rs.getTimestamp("submitted_at") != null
+                                ? rs.getTimestamp("submitted_at").toInstant()
+                                : null),
+                offeringId,
+                studentUserId);
+    }
+
     public record AttemptScoreSnapshot(UUID id, int scorePercent, boolean passed, String status) {
     }
 }

@@ -17,7 +17,26 @@ public final class AuditDtos {
             String entityId,
             String details,
             String ipAddress,
-            Instant createdAt) {
+            Instant createdAt,
+            String actorDisplay,
+            String entityDisplay) {
+        public AuditLogResponse(
+                UUID id,
+                UUID actorUserId,
+                String action,
+                String entityType,
+                String entityId,
+                String details,
+                String ipAddress,
+                Instant createdAt) {
+            this(id, actorUserId, action, entityType, entityId, details, ipAddress, createdAt, null, null);
+        }
+
+        public AuditLogResponse withDisplayLabels(String actorDisplay, String entityDisplay) {
+            return new AuditLogResponse(
+                    id, actorUserId, action, entityType, entityId, details, ipAddress, createdAt,
+                    actorDisplay, entityDisplay);
+        }
     }
 
     public record PagedResponse<T>(

@@ -199,6 +199,7 @@ const sampleProgress: OfferingProgressResponse = {
       offeringId: sampleOffering.id,
       courseId: sampleCourse.id,
       studentUserId: '12121212-1212-1212-1212-121212121212',
+      studentRegistrationNumber: '2502050107',
       status: 'ACTIVE',
       enrolledAt: '2026-01-05T00:00:00Z',
       endedAt: null,
@@ -230,6 +231,7 @@ const sampleProgress: OfferingProgressResponse = {
       offeringVersionId: sampleOffering.currentOfferingVersionId,
       enrollmentId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
       studentUserId: '12121212-1212-1212-1212-121212121212',
+      studentRegistrationNumber: '2502050107',
       status: 'SUBMITTED',
       rawScore: 8,
       maxScore: 10,
@@ -358,7 +360,8 @@ describe('FacultyLandingPage', () => {
     await waitFor(() => {
       expect(screen.getByText('CSE-2026-A · CSE Section A')).toBeInTheDocument();
     });
-    expect(screen.getAllByText('12121212-1212-1212-1212-121212121212').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2502050107').length).toBeGreaterThan(0);
+    expect(screen.queryByText('12121212-1212-1212-1212-121212121212')).not.toBeInTheDocument();
 
     // Switch to Chapter Deadlines tab & save a deadline
     await user.click(screen.getByRole('tab', { name: /Chapter Deadlines/i }));

@@ -136,7 +136,7 @@ export function FacultyCoursesPage() {
     if (!q) return list;
     return list.filter(
       (e) =>
-        e.studentUserId.toLowerCase().includes(q) ||
+        (e.studentRegistrationNumber ?? '').toLowerCase().includes(q) ||
         e.status.toLowerCase().includes(q),
     );
   }, [enrollmentsQuery.data, rosterSearch]);
@@ -325,7 +325,7 @@ export function FacultyCoursesPage() {
                 setRosterSearch(v);
                 setRosterPage(0);
               }}
-              placeholder="Search by student UUID or status..."
+              placeholder="Search by registration number or status..."
               ariaLabel="Search student roster"
               className="flex-1"
             />
@@ -353,8 +353,10 @@ export function FacultyCoursesPage() {
                 columns={[
                   {
                     id: 'student',
-                    header: 'Student ID (UUID)',
-                    cell: (row) => <span className="font-mono text-xs">{row.studentUserId}</span>,
+                    header: 'Registration Number',
+                    cell: (row) => (
+                      <span className="font-mono text-xs">{row.studentRegistrationNumber ?? '—'}</span>
+                    ),
                   },
                   {
                     id: 'status',
@@ -598,8 +600,10 @@ export function FacultyCoursesPage() {
                   columns={[
                     {
                       id: 'student',
-                      header: 'Student UUID',
-                      cell: (a) => <span className="font-mono text-xs">{a.studentUserId}</span>,
+                      header: 'Registration Number',
+                      cell: (a) => (
+                        <span className="font-mono text-xs">{a.studentRegistrationNumber ?? '—'}</span>
+                      ),
                     },
                     {
                       id: 'chapter',
@@ -634,8 +638,10 @@ export function FacultyCoursesPage() {
                   columns={[
                     {
                       id: 'student',
-                      header: 'Student UUID',
-                      cell: (s) => <span className="font-mono text-xs">{s.studentUserId}</span>,
+                      header: 'Registration Number',
+                      cell: (s) => (
+                        <span className="font-mono text-xs">{s.studentRegistrationNumber ?? '—'}</span>
+                      ),
                     },
                     {
                       id: 'score',

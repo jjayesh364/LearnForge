@@ -791,6 +791,42 @@ public class AdminOfferingAndGroupJdbcRepository {
         return out;
     }
 
+    public record FacultyProfile(String facultyIdentifier, String name) {
+    }
+
+    public java.util.Map<UUID, FacultyProfile> findFacultyProfilesByUserIds(java.util.Collection<UUID> userIds) {
+        return findFacultyProfilesByUserIds(jdbcTemplate, userIds);
+    }
+
+    public static java.util.Map<UUID, FacultyProfile> findFacultyProfilesByUserIds(
+            JdbcTemplate jdbc,
+            java.util.Collection<UUID> userIds) {
+        if (jdbc == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        List<UUID> distinct = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return java.util.Map.of();
+        }
+        String placeholders = String.join(", ", java.util.Collections.nCopies(distinct.size(), "?"));
+        java.util.Map<UUID, FacultyProfile> out = new java.util.HashMap<>();
+        jdbc.query(
+                "SELECT id, faculty_identifier, name FROM public.users WHERE id IN (" + placeholders + ")",
+                (rs, i) -> {
+                    UUID id = JdbcRowMappers.getUuid(rs, "id");
+                    String facId = rs.getString("faculty_identifier");
+                    String name = rs.getString("name");
+                    if (id != null) {
+                        out.put(id, new FacultyProfile(
+                                facId != null && !facId.isBlank() ? facId : null,
+                                name != null && !name.isBlank() ? name : null));
+                    }
+                    return null;
+                },
+                distinct.toArray());
+        return out;
+    }
+
     private void dropEnrollmentIfNoActiveSources(UUID enrollmentId, String reason) {
         Integer activeSources = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM public.course_offering_enrollment_sources WHERE enrollment_id = ? AND is_active = TRUE",

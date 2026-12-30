@@ -17,6 +17,7 @@ import com.assessment.platform.exception.ResourceNotFoundException;
 import com.assessment.platform.repository.AdminAssessmentJdbcRepository;
 import com.assessment.platform.repository.AdminCourseJdbcRepository;
 import com.assessment.platform.repository.AdminCurriculumJdbcRepository;
+import com.assessment.platform.repository.AdminOfferingAndGroupJdbcRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,6 +27,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -38,6 +42,12 @@ public class AdminAssessmentService {
 
     private final AdminCourseJdbcRepository courseRepository;
     private final AdminCurriculumJdbcRepository curriculumRepository;
+    private JdbcTemplate adminJdbcTemplate;
+
+    @Autowired(required = false)
+    public void setAdminJdbcTemplate(@Qualifier("jdbcTemplate") JdbcTemplate adminJdbcTemplate) {
+        this.adminJdbcTemplate = adminJdbcTemplate;
+    }
     private final AdminAssessmentJdbcRepository assessmentRepository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
@@ -619,6 +629,18 @@ public class AdminAssessmentService {
         assessmentRepository.findAttemptSnapshot(attemptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment attempt not found."));
         return assessmentRepository.listAttemptAdjustments(attemptId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ControlPlaneDtos.AdminAttemptLookupResponse> listSubmittedAttemptsForOfferingByRegistrationNumber(
+            UUID offeringId,
+            String registrationNumber) {
+        if (adminJdbcTemplate == null) {
+            throw new IllegalStateException("Admin lookup datasource is not configured.");
+        }
+        UUID studentId = AdminOfferingAndGroupJdbcRepository.resolveActiveStudentIdByRegistrationNumber(
+                adminJdbcTemplate, registrationNumber);
+        return assessmentRepository.listSubmittedAttemptsForOfferingByStudent(offeringId, studentId);
     }
 
     private UUID applyProposalToDraft(

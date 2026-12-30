@@ -276,6 +276,7 @@ describe('Stage 3.3B-2 Admin Course Studio and Faculty Control Plane UI', () => 
         offeringId: sampleOffering.id,
         courseId: sampleCourse.id,
         studentUserId: '88888888-8888-8888-8888-888888888888',
+        studentRegistrationNumber: '2502050107',
         status: 'ACTIVE',
         enrolledAt: '2026-01-03T00:00:00Z',
         endedAt: null,
@@ -356,9 +357,10 @@ describe('Stage 3.3B-2 Admin Course Studio and Faculty Control Plane UI', () => 
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Faculty Control Plane' })).toBeInTheDocument();
-      expect(screen.getAllByText('88888888-8888-8888-8888-888888888888').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('2502050107').length).toBeGreaterThan(0);
     });
-    expect(screen.getByRole('tab', { name: /Offering Progress \(UUID-Only\)/i })).toBeInTheDocument();
+    expect(screen.queryByText('88888888-8888-8888-8888-888888888888')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Offering Progress$/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Permitted Draft Studio/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /AI Proposal Review/i })).toBeInTheDocument();
   });

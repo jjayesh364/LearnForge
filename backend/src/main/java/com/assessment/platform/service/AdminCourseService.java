@@ -6,6 +6,7 @@ import com.assessment.platform.dto.CourseStudioDtos;
 import com.assessment.platform.exception.InvalidOperationException;
 import com.assessment.platform.exception.ResourceNotFoundException;
 import com.assessment.platform.repository.AdminCourseJdbcRepository;
+import com.assessment.platform.repository.AdminOfferingAndGroupJdbcRepository;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -109,7 +110,7 @@ public class AdminCourseService {
     @Transactional(readOnly = true)
     public List<CourseStudioDtos.EditPermissionResponse> listEditPermissions(UUID courseId) {
         getCourse(courseId);
-        return courseRepository.listEditPermissions(courseId);
+        return enrichEditPermissionsWithFacultyInfo(courseRepository.listEditPermissions(courseId));
     }
 
     @Transactional
@@ -159,7 +160,7 @@ public class AdminCourseService {
                 granted.id().toString(),
                 details,
                 ipAddress);
-        return granted;
+        return enrichEditPermissionsWithFacultyInfo(List.of(granted)).get(0);
     }
 
     @Transactional
@@ -182,6 +183,22 @@ public class AdminCourseService {
                 permissionId.toString(),
                 Map.of("courseId", courseId.toString(), "facultyUserId", revoked.facultyUserId().toString()),
                 ipAddress);
-        return revoked;
+        return enrichEditPermissionsWithFacultyInfo(List.of(revoked)).get(0);
+    }
+
+    private List<CourseStudioDtos.EditPermissionResponse> enrichEditPermissionsWithFacultyInfo(
+            List<CourseStudioDtos.EditPermissionResponse> rows) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        Map<UUID, AdminOfferingAndGroupJdbcRepository.FacultyProfile> profiles =
+                courseRepository.findFacultyProfilesByUserIds(
+                        rows.stream().map(CourseStudioDtos.EditPermissionResponse::facultyUserId).toList());
+        return rows.stream()
+                .map(r -> {
+                    AdminOfferingAndGroupJdbcRepository.FacultyProfile p = profiles.get(r.facultyUserId());
+                    return p == null ? r : r.withFacultyInfo(p.facultyIdentifier(), p.name());
+                })
+                .toList();
     }
 }

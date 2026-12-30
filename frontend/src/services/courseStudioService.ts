@@ -1,5 +1,6 @@
 import { apiRequest, apiUpload } from '../api/client';
 import type {
+  AdminAttemptLookupResponse,
   AiJobResponse,
   AiProposalResponse,
   AiProposalReviewHistoryResponse,
@@ -566,6 +567,15 @@ export const courseStudioService = {
   async listTransfersByStudent(studentUserId: string): Promise<EnrollmentTransferResponse[]> {
     return apiRequest<EnrollmentTransferResponse[]>(
       `/api/v1/admin/enrollments/transfers?studentUserId=${encodeURIComponent(studentUserId)}`,
+    );
+  },
+
+  async listSubmittedAttemptsByRegistrationNumber(
+    offeringId: string,
+    registrationNumber: string,
+  ): Promise<AdminAttemptLookupResponse[]> {
+    return apiRequest<AdminAttemptLookupResponse[]>(
+      `/api/v1/admin/offerings/${offeringId}/attempts?registrationNumber=${encodeURIComponent(registrationNumber)}`,
     );
   },
 

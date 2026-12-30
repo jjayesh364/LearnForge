@@ -150,7 +150,7 @@ public class AdminOfferingService {
     @Transactional(readOnly = true)
     public List<ControlPlaneDtos.OfferingFacultyAssignmentResponse> listOfferingFaculty(UUID offeringId) {
         getOffering(offeringId);
-        return offeringRepository.listOfferingFaculty(offeringId);
+        return enrichFacultyAssignments(offeringRepository.listOfferingFaculty(offeringId));
     }
 
     @Transactional
@@ -177,7 +177,23 @@ public class AdminOfferingService {
                 assigned.id().toString(),
                 Map.of("offeringId", offeringId.toString(), "facultyUserId", request.facultyUserId().toString()),
                 ipAddress);
-        return assigned;
+        return enrichFacultyAssignments(List.of(assigned)).get(0);
+    }
+
+    private List<ControlPlaneDtos.OfferingFacultyAssignmentResponse> enrichFacultyAssignments(
+            List<ControlPlaneDtos.OfferingFacultyAssignmentResponse> rows) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        Map<UUID, AdminOfferingAndGroupJdbcRepository.FacultyProfile> profiles =
+                offeringRepository.findFacultyProfilesByUserIds(
+                        rows.stream().map(ControlPlaneDtos.OfferingFacultyAssignmentResponse::facultyUserId).toList());
+        return rows.stream()
+                .map(r -> {
+                    AdminOfferingAndGroupJdbcRepository.FacultyProfile p = profiles.get(r.facultyUserId());
+                    return p == null ? r : r.withFacultyInfo(p.facultyIdentifier(), p.name());
+                })
+                .toList();
     }
 
     @Transactional

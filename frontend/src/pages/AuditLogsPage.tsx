@@ -22,10 +22,10 @@ const AUDIT_LOG_COLUMNS: Array<DataTableColumn<AuditLogResponse>> = [
   },
   {
     id: 'actor',
-    header: 'Actor ID',
+    header: 'Actor',
     cell: (item) => (
-      <span className="font-mono text-xs text-charcoal-subtle">
-        {item.actorUserId ?? 'SYSTEM / ANON'}
+      <span className="text-xs text-charcoal-subtle">
+        {item.actorDisplay ?? (item.actorUserId ? 'Platform account' : 'System / Anonymous')}
       </span>
     ),
   },
@@ -34,7 +34,8 @@ const AUDIT_LOG_COLUMNS: Array<DataTableColumn<AuditLogResponse>> = [
     header: 'Entity',
     cell: (item) => (
       <span className="text-xs text-charcoal-muted">
-        {item.entityType} {item.entityId ? <span className="font-mono">({item.entityId})</span> : ''}
+        {item.entityType}
+        {item.entityDisplay ? ` · ${item.entityDisplay}` : item.entityId ? ' · Internal record' : ''}
       </span>
     ),
   },

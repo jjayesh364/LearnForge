@@ -430,7 +430,7 @@ public class FacultyOfferingService {
 
     public List<ControlPlaneDtos.StudentGroupMemberResponse> listMappedGroupMembers(
             PlatformUserDetails principal, HttpSession session, UUID offeringId, UUID groupId) {
-        return requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
+        List<ControlPlaneDtos.StudentGroupMemberResponse> rows = requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
             repository.findAuthorizedOffering(jdbc, offeringId)
                     .orElseThrow(() -> new AccessDeniedException("Offering not found or not assigned to caller."));
             boolean mapped = repository.listOfferingGroupMappings(jdbc, offeringId).stream()
@@ -440,6 +440,7 @@ public class FacultyOfferingService {
             }
             return repository.listMappedGroupMembers(jdbc, groupId);
         });
+        return enrichGroupMembersWithRegistrationNumbers(rows);
     }
 
     public ControlPlaneDtos.OfferingGroupMappingResponse mapGroupToOffering(
@@ -675,10 +676,44 @@ public class FacultyOfferingService {
 
     public ControlPlaneDtos.OfferingProgressResponse getOfferingProgress(
             PlatformUserDetails principal, HttpSession session, UUID offeringId) {
-        return requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
+        ControlPlaneDtos.OfferingProgressResponse progress = requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
             ControlPlaneDtos.OfferingResponse offering = repository.findAuthorizedOffering(jdbc, offeringId)
                     .orElseThrow(() -> new AccessDeniedException("Offering not found or not assigned to caller."));
             return repository.loadOfferingProgress(jdbc, offering);
         });
+        if (adminJdbcTemplate == null) {
+            return progress;
+        }
+        java.util.Set<UUID> studentIds = new java.util.HashSet<>();
+        progress.enrollments().forEach(e -> studentIds.add(e.studentUserId()));
+        progress.quizAttempts().forEach(a -> studentIds.add(a.studentUserId()));
+        progress.codingSubmissions().forEach(s -> studentIds.add(s.studentUserId()));
+        Map<UUID, String> regMap = AdminOfferingAndGroupJdbcRepository.findRegistrationNumbersByUserIds(
+                adminJdbcTemplate, studentIds);
+        return new ControlPlaneDtos.OfferingProgressResponse(
+                progress.offering(),
+                progress.enrollments().stream()
+                        .map(e -> e.withStudentRegistrationNumber(regMap.get(e.studentUserId())))
+                        .toList(),
+                progress.unlocks(),
+                progress.quizAttempts().stream()
+                        .map(a -> a.withStudentRegistrationNumber(regMap.get(a.studentUserId())))
+                        .toList(),
+                progress.codingSubmissions().stream()
+                        .map(s -> s.withStudentRegistrationNumber(regMap.get(s.studentUserId())))
+                        .toList());
+    }
+
+    private List<ControlPlaneDtos.StudentGroupMemberResponse> enrichGroupMembersWithRegistrationNumbers(
+            List<ControlPlaneDtos.StudentGroupMemberResponse> rows) {
+        if (rows.isEmpty() || adminJdbcTemplate == null) {
+            return rows;
+        }
+        Map<UUID, String> regMap = AdminOfferingAndGroupJdbcRepository.findRegistrationNumbersByUserIds(
+                adminJdbcTemplate,
+                rows.stream().map(ControlPlaneDtos.StudentGroupMemberResponse::studentUserId).toList());
+        return rows.stream()
+                .map(r -> r.withStudentRegistrationNumber(regMap.get(r.studentUserId())))
+                .toList();
     }
 }

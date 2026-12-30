@@ -410,7 +410,7 @@ describe('Stage 3.4C-3 Faculty AI Proposal Review Workspace', () => {
     expect(
       screen.getByRole('tab', { name: /Published Catalog & My Offerings/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Offering Progress \(UUID-Only\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Offering Progress$/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Permitted Draft Studio/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /AI Proposal Review/i }));

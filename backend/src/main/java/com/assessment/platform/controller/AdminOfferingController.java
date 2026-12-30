@@ -272,6 +272,14 @@ public class AdminOfferingController {
         return ResponseEntity.ok(enrollmentService.listTransfersByStudent(studentUserId));
     }
 
+    @GetMapping("/offerings/{offeringId}/attempts")
+    public ResponseEntity<List<ControlPlaneDtos.AdminAttemptLookupResponse>> listSubmittedAttemptsByRegistrationNumber(
+            @PathVariable UUID offeringId,
+            @RequestParam String registrationNumber) {
+        return ResponseEntity.ok(
+                assessmentService.listSubmittedAttemptsForOfferingByRegistrationNumber(offeringId, registrationNumber));
+    }
+
     @GetMapping("/attempts/{attemptId}/adjustments")
     public ResponseEntity<List<ControlPlaneDtos.AttemptAdjustmentResponse>> listAttemptAdjustments(
             @PathVariable UUID attemptId) {
