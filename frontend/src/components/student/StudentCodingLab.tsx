@@ -25,7 +25,10 @@ import {
   MAX_CODING_SOURCE_BYTES,
 } from '../../lib/safeContent';
 import { studentLearningService } from '../../services/studentLearningService';
-import type { StudentCodingSubmissionDetailResponse } from '../../types/api';
+import type {
+  StudentCodingRunResponse,
+  StudentCodingSubmissionDetailResponse,
+} from '../../types/api';
 import { SafeMarkdown } from './SafeMarkdown';
 
 const FIXED_FILE_NAME = 'Main.java';
@@ -75,18 +78,24 @@ export function StudentCodingLab({
   const editorId = useId();
 
   const [sourceCode, setSourceCode] = useState('');
+  const [stdin, setStdin] = useState('');
   const [starterInitializedFor, setStarterInitializedFor] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateUuid());
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [failedWithSameKey, setFailedWithSameKey] = useState(false);
+  const [runResult, setRunResult] = useState<StudentCodingRunResponse | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
 
   useEffect(() => {
     setStarterInitializedFor(null);
+    setStdin('');
     setIdempotencyKey(generateUuid());
     setSelectedSubmissionId(null);
     setSubmitError(null);
     setFailedWithSameKey(false);
+    setRunResult(null);
+    setRunError(null);
   }, [offeringId, assessmentId]);
 
   const submissionsQuery = useQuery({
@@ -144,6 +153,19 @@ export function StudentCodingLab({
       }
     }
   }, [pollQuery.data, queryClient, offeringId, assessmentId, onWorkspaceRefresh]);
+
+  const runMutation = useMutation({
+    mutationFn: (payload: { fileName: string; sourceCode: string; stdin: string }) =>
+      studentLearningService.runCodingPreview(offeringId, assessmentId, payload),
+    onSuccess: (res) => {
+      setRunError(null);
+      setRunResult(res);
+    },
+    onError: (err) => {
+      setRunResult(null);
+      setRunError(formatStudentApiError(err, 'Unable to run your code right now.'));
+    },
+  });
 
   const submitMutation = useMutation({
     mutationFn: (payload: { fileName: string; sourceCode: string; idempotencyKey: string }) =>
@@ -425,13 +447,53 @@ export function StudentCodingLab({
                   </p>
                 ) : null}
 
+                <div className="space-y-2">
+                  <label
+                    htmlFor={`${editorId}-stdin`}
+                    className="block text-xs font-semibold text-[var(--ink)]"
+                  >
+                    Custom Input (stdin)
+                  </label>
+                  <textarea
+                    id={`${editorId}-stdin`}
+                    value={stdin}
+                    onChange={(e) => setStdin(e.target.value)}
+                    readOnly={!canSubmit}
+                    rows={3}
+                    placeholder="Optional standard input passed to System.in when clicking Run Code..."
+                    className="w-full resize-y rounded-[8px] border border-[var(--line)] bg-[var(--paper)] p-2.5 font-mono text-xs text-[var(--ink)]"
+                  />
+                </div>
+
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-sand-line pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      !canSubmit ||
+                      runMutation.isPending ||
+                      submitMutation.isPending ||
+                      isEmptySource ||
+                      isOversized
+                    }
+                    onClick={() =>
+                      runMutation.mutate({
+                        fileName: FIXED_FILE_NAME,
+                        sourceCode,
+                        stdin,
+                      })
+                    }
+                  >
+                    <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{runMutation.isPending ? 'Running Java 25...' : 'Run Code'}</span>
+                  </Button>
                   <Button
                     type="submit"
                     variant="primary"
                     disabled={
                       !canSubmit ||
                       submitMutation.isPending ||
+                      runMutation.isPending ||
                       Boolean(inFlightSubmission) ||
                       isEmptySource ||
                       isOversized
@@ -448,6 +510,82 @@ export function StudentCodingLab({
               </CardContent>
             </form>
           </Card>
+
+          {(runError || runResult) ? (
+            <Card aria-live="polite">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Terminal className="h-4 w-4 text-[var(--purple)]" aria-hidden="true" />
+                  <CardTitle className="text-base">Console Output (Java 25)</CardTitle>
+                </div>
+                {runResult ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusPill
+                      label={runResult.status}
+                      tone={
+                        runResult.status === 'SUCCESS'
+                          ? 'success'
+                          : runResult.timedOut || runResult.memoryExceeded
+                            ? 'mustard'
+                            : 'danger'
+                      }
+                    />
+                    {runResult.exitCode !== null ? (
+                      <span className="font-mono text-[11px] text-[var(--muted)]">
+                        exit {runResult.exitCode}
+                      </span>
+                    ) : null}
+                    {runResult.executionTimeMs !== null ? (
+                      <span className="font-mono text-[11px] text-[var(--muted)]">
+                        {runResult.executionTimeMs} ms
+                      </span>
+                    ) : null}
+                    {runResult.memoryKb !== null ? (
+                      <span className="font-mono text-[11px] text-[var(--muted)]">
+                        {Math.round(runResult.memoryKb)} KB
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {runError ? (
+                  <AlertBanner variant="error" title="Execution unavailable" message={runError} />
+                ) : null}
+                {runResult ? (
+                  <>
+                    <p className="text-xs text-[var(--muted)]">{runResult.message}</p>
+                    {runResult.outputTruncated ? (
+                      <AlertBanner
+                        variant="info"
+                        message="Output exceeded the 64 KB buffer and was truncated."
+                      />
+                    ) : null}
+                    {runResult.stdout ? (
+                      <div>
+                        <p className="mb-1 font-mono text-[10px] font-semibold uppercase text-[var(--muted)]">
+                          Standard Output
+                        </p>
+                        <pre className="max-h-60 overflow-auto rounded-[8px] border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                          {runResult.stdout}
+                        </pre>
+                      </div>
+                    ) : null}
+                    {runResult.stderr ? (
+                      <div>
+                        <p className="mb-1 font-mono text-[10px] font-semibold uppercase text-[var(--rose-ink)]">
+                          Compiler / Standard Error
+                        </p>
+                        <pre className="max-h-60 overflow-auto rounded-[8px] border border-[var(--rose-border)] bg-[var(--rose)] p-3 font-mono text-xs text-[var(--rose-ink)]">
+                          {runResult.stderr}
+                        </pre>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Submission Result */}
           {activeSubmission ? (

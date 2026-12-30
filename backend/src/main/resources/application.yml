@@ -195,3 +195,15 @@ app:
       pptx-max-entry-uncompressed-bytes: ${AI_UPLOAD_PPTX_MAX_ENTRY_BYTES:10485760}
       pptx-max-total-uncompressed-bytes: ${AI_UPLOAD_PPTX_MAX_TOTAL_BYTES:33554432}
       pptx-min-inflate-ratio: ${AI_UPLOAD_PPTX_MIN_INFLATE_RATIO:0.01}
+  onlinecompiler:
+    enabled: ${ONLINECOMPILER_ENABLED:false}
+    api-key: ${ONLINECOMPILER_API_KEY:}
+    base-url: ${ONLINECOMPILER_BASE_URL:https://api.onlinecompiler.io}
+    compiler: ${ONLINECOMPILER_COMPILER:openjdk-25}
+    connect-timeout-seconds: ${ONLINECOMPILER_CONNECT_TIMEOUT_SECONDS:5}
+    timeout-seconds: ${ONLINECOMPILER_TIMEOUT_SECONDS:40}
+    execution-time-limit-seconds: ${ONLINECOMPILER_EXECUTION_TIME_LIMIT_SECONDS:10}
+    memory-limit-mb: ${ONLINECOMPILER_MEMORY_LIMIT_MB:512}
+    max-tests-per-request: ${ONLINECOMPILER_MAX_TESTS_PER_REQUEST:32}
+    max-concurrent-executions: ${ONLINECOMPILER_MAX_CONCURRENT_EXECUTIONS:4}
+    max-transient-retries: ${ONLINECOMPILER_MAX_TRANSIENT_RETRIES:1}

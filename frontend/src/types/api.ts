@@ -1092,6 +1092,25 @@ export interface CancelCodingSubmissionResponse {
   submission: StudentCodingSubmissionDetailResponse;
 }
 
+export interface RunCodingRequest {
+  fileName: string;
+  sourceCode: string;
+  stdin?: string;
+}
+
+export interface StudentCodingRunResponse {
+  status: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  executionTimeMs: number | null;
+  memoryKb: number | null;
+  outputTruncated: boolean;
+  timedOut: boolean;
+  memoryExceeded: boolean;
+  message: string;
+}
+
 export interface AiGenerationJobSourceResponse {
   id: string;
   sourceOrder: number;

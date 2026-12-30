@@ -2,6 +2,7 @@ package com.assessment.platform.exception;
 
 import com.assessment.platform.ai.AiProviderException;
 import com.assessment.platform.ai.AiRateLimitExceededException;
+import com.assessment.platform.execution.CodeExecutionException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -81,6 +82,31 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(TokenValidationException.class)
     public ResponseEntity<ApiError> handleTokenError(TokenValidationException ex, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, "INVALID_TOKEN", ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(CodeExecutionException.class)
+    public ResponseEntity<ApiError> handleCodeExecutionError(
+            CodeExecutionException ex,
+            HttpServletRequest request) {
+        HttpStatus status = switch (ex.getCategory()) {
+            case RATE_LIMITED, CONCURRENCY_LIMIT_EXCEEDED -> HttpStatus.TOO_MANY_REQUESTS;
+            case NETWORK_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
+            case NOT_CONFIGURED, TRANSIENT_PROVIDER_ERROR, NETWORK_ERROR -> HttpStatus.SERVICE_UNAVAILABLE;
+            case AUTH_FAILURE, MALFORMED_RESPONSE -> HttpStatus.BAD_GATEWAY;
+            case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+        };
+        String code = "CODE_EXECUTION_" + ex.getCategory().name();
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
+        if (ex.getRetryAfterSeconds() != null) {
+            builder.header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()));
+        }
+        return builder.body(new ApiError(
+                Instant.now(),
+                status.value(),
+                code,
+                ex.getMessage(),
+                request.getRequestURI(),
+                null));
     }
 
     @ExceptionHandler(AiRateLimitExceededException.class)

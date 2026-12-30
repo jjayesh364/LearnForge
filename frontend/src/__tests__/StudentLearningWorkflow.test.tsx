@@ -48,6 +48,7 @@ vi.mock('../services/studentLearningService', () => ({
     getQuizDetail: vi.fn(),
     submitQuizAttempt: vi.fn(),
     getQuizAttemptDetail: vi.fn(),
+    runCodingPreview: vi.fn(),
     submitCodingSolution: vi.fn(),
     listCodingSubmissions: vi.fn(),
     getCodingSubmissionDetail: vi.fn(),
@@ -1072,5 +1073,58 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     expect(await screen.findByText(/Previous Attempts \(1\)/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Submit Quiz Attempt/i })).toBeDisabled();
     expect(mockedStudentService.getChapterDetail).not.toHaveBeenCalled();
+  });
+
+  it('runs Java 25 preview code with custom stdin, displays console output, and handles provider unavailability', async () => {
+    mockedStudentService.getWorkspace.mockResolvedValue(makeWorkspace());
+    mockedStudentService.getChapterDetail.mockResolvedValue(makeChapter1Detail());
+    mockedStudentService.listCodingSubmissions.mockResolvedValue(makeCodingSubmissionsResponse([]));
+    mockedStudentService.runCodingPreview
+      .mockResolvedValueOnce({
+        status: 'SUCCESS',
+        stdout: 'Sum=15\n',
+        stderr: '',
+        exitCode: 0,
+        executionTimeMs: 42,
+        memoryKb: 16384,
+        outputTruncated: false,
+        timedOut: false,
+        memoryExceeded: false,
+        message: 'Execution completed.',
+      })
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          status: 503,
+          errorCode: 'CODE_EXECUTION_TRANSIENT_PROVIDER_ERROR',
+          message: 'Code execution provider is temporarily unavailable.',
+        }),
+      );
+
+    renderStudentRoute('/student/offerings/off-cs301');
+
+    const codingTab = await screen.findByRole('tab', { name: /Coding Assessment/i });
+    fireEvent.click(codingTab);
+
+    const stdinBox = await screen.findByLabelText(/Custom Input \(stdin\)/i);
+    fireEvent.change(stdinBox, { target: { value: '5 10\n' } });
+
+    const runBtn = screen.getByRole('button', { name: /Run Code/i });
+    fireEvent.click(runBtn);
+
+    expect(await screen.findByText(/Console Output \(Java 25\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sum=15/)).toBeInTheDocument();
+    expect(screen.getByText(/42 ms/i)).toBeInTheDocument();
+    expect(mockedStudentService.runCodingPreview).toHaveBeenCalledWith(
+      'off-cs301',
+      'code-1',
+      expect.objectContaining({
+        fileName: 'Main.java',
+        stdin: '5 10\n',
+      }),
+    );
+
+    // Provider outage shows safe error message without claiming compilation error
+    fireEvent.click(runBtn);
+    expect(await screen.findByText(/Execution unavailable/i)).toBeInTheDocument();
   });
 });
