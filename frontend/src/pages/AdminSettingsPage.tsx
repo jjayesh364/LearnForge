@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import { Button, buttonClasses, Card, CardContent, DetailList, PageHeader } from '../components/ui';
+import { DesktopAboutSection } from '../components/DesktopAboutSection';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -64,6 +65,8 @@ export function AdminSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <DesktopAboutSection />
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { DesktopUpdateBanner } from '../components/DesktopUpdateBanner';
 import { RoleBadge } from '../components/StatusBadge';
 import { Drawer } from '../components/ui/Drawer';
 import { cn } from '../lib/cn';
@@ -595,6 +596,7 @@ export function AppLayout() {
               isFullWidthStudio ? 'max-w-none' : 'max-w-[1440px]',
             )}
           >
+            <DesktopUpdateBanner />
             <Outlet />
           </main>
         </div>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +42,8 @@ vi.mock('../services/facultyControlPlaneService', () => ({
     listMyEditPermissions: vi.fn(),
     previewVersion: vi.fn(),
     listEnrollments: vi.fn(),
+    enrollStudentDirect: vi.fn(),
+    transferStudent: vi.fn(),
     listActiveGroups: vi.fn(),
     listOfferingGroups: vi.fn(),
     listMappedGroupMembers: vi.fn(),
@@ -177,6 +179,7 @@ const sampleProgress: OfferingProgressResponse = {
       offeringId: sampleOffering.id,
       courseId: sampleCourse.id,
       studentUserId: 'stu-uuid-1111',
+      studentRegistrationNumber: '2502050107',
       status: 'ACTIVE',
       enrolledAt: '2026-01-05T00:00:00Z',
       endedAt: null,
@@ -309,7 +312,9 @@ describe('Redesigned Faculty Portal', () => {
 
   it('renders Students & Groups, Draft Studio empty state, Analytics, and Settings', async () => {
     renderAt('/faculty/students');
-    expect(await screen.findByText('stu-uuid-1111')).toBeInTheDocument();
+    expect(await screen.findByText('2502050107')).toBeInTheDocument();
+    expect(screen.queryByText('stu-uuid-1111')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Enter student registration number \(e\.g\. 2502050107\)/i)).toBeInTheDocument();
 
     renderAt('/faculty/drafts');
     expect(await screen.findByText('No active DRAFT edit permissions')).toBeInTheDocument();
@@ -319,5 +324,54 @@ describe('Redesigned Faculty Portal', () => {
 
     renderAt('/faculty/settings');
     expect(await screen.findByText('rahul@university.edu')).toBeInTheDocument();
+  });
+
+  it('enrolls and transfers students using college registration numbers', async () => {
+    const user = userEvent.setup();
+    const secondOffering = { ...sampleOffering, id: 'off-2', title: 'DSA Sec B' };
+    mockedFaculty.listOfferings.mockResolvedValue([sampleOffering, secondOffering]);
+    mockedFaculty.enrollStudentDirect.mockResolvedValue({
+      ...sampleProgress.enrollments[0],
+      id: 'enr-2',
+      studentRegistrationNumber: '2502050108',
+    });
+    mockedFaculty.transferStudent.mockResolvedValue({
+      id: 'tr-1',
+      courseId: sampleCourse.id,
+      studentUserId: 'stu-uuid-1111',
+      fromOfferingId: sampleOffering.id,
+      toOfferingId: secondOffering.id,
+      fromEnrollmentId: 'enr-1',
+      toEnrollmentId: 'enr-3',
+      initiatedByUserId: facultyUser.id,
+      reason: null,
+      createdAt: '2026-01-06T00:00:00Z',
+    });
+
+    renderAt('/faculty/students');
+    const enrollInput = await screen.findByPlaceholderText(/Enter student registration number \(e\.g\./i);
+    await user.type(enrollInput, '2502050108');
+    await user.click(screen.getByRole('button', { name: /Enroll Student/i }));
+
+    await waitFor(() => {
+      expect(mockedFaculty.enrollStudentDirect).toHaveBeenCalledWith(sampleOffering.id, {
+        registrationNumber: '2502050108',
+      });
+    });
+
+    const transferInput = screen.getByLabelText(/Transfer Student Registration Number/i);
+    await user.type(transferInput, '2502050107');
+    await user.selectOptions(screen.getByLabelText(/Target offering/i), secondOffering.id);
+    await user.click(screen.getByRole('button', { name: /Transfer Student/i }));
+
+    await waitFor(() => {
+      expect(mockedFaculty.transferStudent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          registrationNumber: '2502050107',
+          fromOfferingId: sampleOffering.id,
+          toOfferingId: secondOffering.id,
+        }),
+      );
+    });
   });
 });

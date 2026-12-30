@@ -4,6 +4,8 @@
   "description": "Minimum desktop capability for LearnForge main window",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "updater:default",
+    "process:default"
   ]
 }

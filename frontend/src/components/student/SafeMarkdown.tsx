@@ -114,16 +114,16 @@ function CodeBlock({ code }: { code: string }) {
 
   return (
     <div className="group relative overflow-hidden rounded-xl border border-charcoal bg-charcoal-editor">
-      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] text-sand/80">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] text-[#a4a9b1]">
         <span className="font-mono">Code</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-sans text-[11px] font-medium text-sand hover:bg-white/10"
+          className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-sans text-[11px] font-medium text-[#f5f5f4] hover:bg-white/10"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-mustard" aria-hidden="true" />
+              <Check className="h-3 w-3 text-[#7ae0b4]" aria-hidden="true" />
               <span>Copied</span>
             </>
           ) : (
@@ -135,7 +135,7 @@ function CodeBlock({ code }: { code: string }) {
         </button>
       </div>
       <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#f5f5f4]">
-        <code>{code}</code>
+        <code className="text-[#f5f5f4]">{code}</code>
       </pre>
     </div>
   );

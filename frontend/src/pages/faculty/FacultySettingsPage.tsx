@@ -5,6 +5,7 @@ import { KeyRound, ShieldCheck, User } from 'lucide-react';
 import { buttonClasses } from '../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import { StatusPill } from '../../components/ui/StatusPill';
+import { DesktopAboutSection } from '../../components/DesktopAboutSection';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/cn';
 import { facultyControlPlaneService } from '../../services/facultyControlPlaneService';
@@ -88,6 +89,8 @@ export function FacultySettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <DesktopAboutSection />
     </div>
   );
 }

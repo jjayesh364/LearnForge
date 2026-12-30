@@ -6,6 +6,7 @@ import com.assessment.platform.dto.ControlPlaneDtos;
 import com.assessment.platform.dto.CourseStudioDtos;
 import com.assessment.platform.exception.InvalidOperationException;
 import com.assessment.platform.exception.ResourceNotFoundException;
+import com.assessment.platform.repository.AdminOfferingAndGroupJdbcRepository;
 import com.assessment.platform.repository.FacultyCourseJdbcRepository;
 import com.assessment.platform.security.ActorDbContextExecutor;
 import com.assessment.platform.security.PlatformUserDetails;
@@ -14,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +32,7 @@ public class FacultyOfferingService {
     private final ObjectProvider<ActorDbContextExecutor> actorDbContextExecutorProvider;
     private final FacultyCourseJdbcRepository repository;
     private final AuditService auditService;
+    private JdbcTemplate adminJdbcTemplate;
 
     public FacultyOfferingService(
             ObjectProvider<ActorDbContextExecutor> actorDbContextExecutorProvider,
@@ -36,6 +41,11 @@ public class FacultyOfferingService {
         this.actorDbContextExecutorProvider = actorDbContextExecutorProvider;
         this.repository = repository;
         this.auditService = auditService;
+    }
+
+    @Autowired(required = false)
+    public void setAdminJdbcTemplate(@Qualifier("jdbcTemplate") JdbcTemplate adminJdbcTemplate) {
+        this.adminJdbcTemplate = adminJdbcTemplate;
     }
 
     private ActorDbContextExecutor requireExecutor() {
@@ -485,11 +495,12 @@ public class FacultyOfferingService {
 
     public List<ControlPlaneDtos.EnrollmentResponse> listEnrollments(
             PlatformUserDetails principal, HttpSession session, UUID offeringId) {
-        return requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
+        List<ControlPlaneDtos.EnrollmentResponse> rows = requireExecutor().inFacultyReadTx(principal, session, jdbc -> {
             repository.findAuthorizedOffering(jdbc, offeringId)
                     .orElseThrow(() -> new AccessDeniedException("Offering not found or not assigned to caller."));
             return repository.listEnrollments(jdbc, offeringId);
         });
+        return enrichWithRegistrationNumbers(rows);
     }
 
     public ControlPlaneDtos.EnrollmentResponse enrollStudentDirect(
@@ -498,6 +509,7 @@ public class FacultyOfferingService {
             UUID offeringId,
             ControlPlaneDtos.DirectEnrollRequest request,
             String ipAddress) {
+        UUID resolvedStudentId = resolveStudentUserId(request.studentUserId(), request.registrationNumber());
         ControlPlaneDtos.EnrollmentResponse enrolled = requireExecutor().inFacultyWriteTx(principal, session, jdbc -> {
             ControlPlaneDtos.OfferingResponse offering = repository.findAuthorizedOffering(jdbc, offeringId)
                     .orElseThrow(() -> new AccessDeniedException("Offering not found or not assigned to caller."));
@@ -505,7 +517,7 @@ public class FacultyOfferingService {
                 throw new InvalidOperationException("Cannot enroll students into an archived offering.");
             }
             return repository.upsertEnrollmentWithSource(
-                    jdbc, offeringId, offering.courseId(), request.studentUserId(),
+                    jdbc, offeringId, offering.courseId(), resolvedStudentId,
                     "DIRECT", null, principal.getUserId());
         });
 
@@ -514,9 +526,9 @@ public class FacultyOfferingService {
                 AuditAction.ENROLLMENT_CREATED,
                 "COURSE_OFFERING_ENROLLMENT",
                 enrolled.id().toString(),
-                Map.of("offeringId", offeringId.toString(), "studentUserId", request.studentUserId().toString(), "role", "FACULTY"),
+                Map.of("offeringId", offeringId.toString(), "studentUserId", resolvedStudentId.toString(), "role", "FACULTY"),
                 ipAddress);
-        return enrolled;
+        return enrichWithRegistrationNumbers(List.of(enrolled)).get(0);
     }
 
     public ControlPlaneDtos.EnrollmentResponse dropEnrollment(
@@ -554,6 +566,7 @@ public class FacultyOfferingService {
         if (request.fromOfferingId().equals(request.toOfferingId())) {
             throw new InvalidOperationException("Source and destination offerings must differ.");
         }
+        UUID resolvedStudentId = resolveStudentUserId(request.studentUserId(), request.registrationNumber());
         ControlPlaneDtos.EnrollmentTransferResponse transfer = requireExecutor().inFacultyWriteTx(principal, session, jdbc -> {
             ControlPlaneDtos.OfferingResponse fromOff = repository.findAuthorizedOffering(jdbc, request.fromOfferingId())
                     .orElseThrow(() -> new AccessDeniedException("Source offering not found or not assigned to caller."));
@@ -566,7 +579,7 @@ public class FacultyOfferingService {
                 throw new InvalidOperationException("Destination offering must be ACTIVE.");
             }
             ControlPlaneDtos.EnrollmentTransferResponse created = repository.initiateJointTransfer(
-                    jdbc, request.studentUserId(), request.fromOfferingId(), request.toOfferingId(),
+                    jdbc, resolvedStudentId, request.fromOfferingId(), request.toOfferingId(),
                     fromOff.courseId(), principal.getUserId(), request.reason());
             if (created == null) {
                 throw new ResourceNotFoundException("Active source enrollment not found.");
@@ -582,6 +595,33 @@ public class FacultyOfferingService {
                 Map.of("fromOfferingId", request.fromOfferingId().toString(), "toOfferingId", request.toOfferingId().toString(), "role", "FACULTY"),
                 ipAddress);
         return transfer;
+    }
+
+    private UUID resolveStudentUserId(UUID studentUserId, String registrationNumber) {
+        if (registrationNumber != null && !registrationNumber.isBlank()) {
+            if (adminJdbcTemplate == null) {
+                throw new IllegalStateException("Student registration lookup datasource is not configured.");
+            }
+            return AdminOfferingAndGroupJdbcRepository.resolveActiveStudentIdByRegistrationNumber(
+                    adminJdbcTemplate, registrationNumber);
+        }
+        if (studentUserId != null) {
+            return studentUserId;
+        }
+        throw new InvalidOperationException("Student registration number is required.");
+    }
+
+    private List<ControlPlaneDtos.EnrollmentResponse> enrichWithRegistrationNumbers(
+            List<ControlPlaneDtos.EnrollmentResponse> rows) {
+        if (rows.isEmpty() || adminJdbcTemplate == null) {
+            return rows;
+        }
+        Map<UUID, String> regMap = AdminOfferingAndGroupJdbcRepository.findRegistrationNumbersByUserIds(
+                adminJdbcTemplate,
+                rows.stream().map(ControlPlaneDtos.EnrollmentResponse::studentUserId).toList());
+        return rows.stream()
+                .map(r -> r.withStudentRegistrationNumber(regMap.get(r.studentUserId())))
+                .toList();
     }
 
     public List<ControlPlaneDtos.DeadlineResponse> listDeadlines(

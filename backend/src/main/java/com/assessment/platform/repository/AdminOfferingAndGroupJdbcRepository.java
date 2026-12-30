@@ -720,6 +720,77 @@ public class AdminOfferingAndGroupJdbcRepository {
                 offeringId, chapterId);
     }
 
+    public UUID resolveActiveStudentIdByRegistrationNumber(String registrationNumber) {
+        return resolveActiveStudentIdByRegistrationNumber(jdbcTemplate, registrationNumber);
+    }
+
+    public static UUID resolveActiveStudentIdByRegistrationNumber(
+            JdbcTemplate jdbc,
+            String registrationNumber) {
+        if (registrationNumber == null || registrationNumber.isBlank()) {
+            throw new com.assessment.platform.exception.InvalidOperationException(
+                    "Student registration number is required.");
+        }
+        String trimmed = registrationNumber.trim();
+        record StudentMatch(UUID id, String role, String status) {
+        }
+        List<StudentMatch> matches = jdbc.query("""
+                SELECT id, role, status
+                FROM public.users
+                WHERE LOWER(BTRIM(registration_number)) = LOWER(BTRIM(?))
+                """,
+                (rs, i) -> new StudentMatch(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        rs.getString("role"),
+                        rs.getString("status")),
+                trimmed);
+        if (matches.isEmpty()) {
+            throw new com.assessment.platform.exception.ResourceNotFoundException(
+                    "No student found with registration number \"" + trimmed + "\".");
+        }
+        if (matches.size() > 1) {
+            throw new com.assessment.platform.exception.InvalidOperationException(
+                    "Multiple student records match registration number \"" + trimmed
+                            + "\". Please contact an administrator.");
+        }
+        StudentMatch match = matches.get(0);
+        if (!"STUDENT".equals(match.role()) || !"ACTIVE".equals(match.status())) {
+            throw new com.assessment.platform.exception.InvalidOperationException(
+                    "Target account must be an ACTIVE student account.");
+        }
+        return match.id();
+    }
+
+    public java.util.Map<UUID, String> findRegistrationNumbersByUserIds(java.util.Collection<UUID> userIds) {
+        return findRegistrationNumbersByUserIds(jdbcTemplate, userIds);
+    }
+
+    public static java.util.Map<UUID, String> findRegistrationNumbersByUserIds(
+            JdbcTemplate jdbc,
+            java.util.Collection<UUID> userIds) {
+        if (jdbc == null || userIds == null || userIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        List<UUID> distinct = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return java.util.Map.of();
+        }
+        String placeholders = String.join(", ", java.util.Collections.nCopies(distinct.size(), "?"));
+        java.util.Map<UUID, String> out = new java.util.HashMap<>();
+        jdbc.query(
+                "SELECT id, registration_number FROM public.users WHERE id IN (" + placeholders + ")",
+                (rs, i) -> {
+                    UUID id = JdbcRowMappers.getUuid(rs, "id");
+                    String reg = rs.getString("registration_number");
+                    if (id != null && reg != null && !reg.isBlank()) {
+                        out.put(id, reg);
+                    }
+                    return null;
+                },
+                distinct.toArray());
+        return out;
+    }
+
     private void dropEnrollmentIfNoActiveSources(UUID enrollmentId, String reason) {
         Integer activeSources = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM public.course_offering_enrollment_sources WHERE enrollment_id = ? AND is_active = TRUE",

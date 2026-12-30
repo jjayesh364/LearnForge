@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { UpdaterProvider } from './context/UpdaterContext';
 import { DesktopStatusBanner } from './components/DesktopStatusBanner';
 import { ProtectedRoute, getHomePathForRole } from './components/ProtectedRoute';
 import { AppLayout } from './layouts/AppLayout';
@@ -216,12 +217,14 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <DesktopStatusBanner />
-            <AppRoutes />
-          </BrowserRouter>
-        </AuthProvider>
+        <UpdaterProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <DesktopStatusBanner />
+              <AppRoutes />
+            </BrowserRouter>
+          </AuthProvider>
+        </UpdaterProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

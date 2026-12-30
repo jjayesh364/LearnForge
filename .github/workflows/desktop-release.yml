@@ -72,33 +72,75 @@ jobs:
           }
           "url=$apiUrl" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      - name: Validate updater signing configuration
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace("${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}")) {
+            Write-Error "Missing TAURI_SIGNING_PRIVATE_KEY secret. Generate a keypair with 'npx tauri signer generate' and configure TAURI_SIGNING_PRIVATE_KEY and plugins.updater.pubkey."
+            exit 1
+          }
+          node frontend/scripts/generate-updater-manifest.mjs --check-pubkey frontend/src-tauri/tauri.conf.json
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
       - name: Build LearnForge Windows NSIS installer
         working-directory: frontend
         env:
           VITE_DESKTOP_APP: 'true'
           VITE_API_BASE_URL: ${{ steps.api_cfg.outputs.url }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build -- --bundles nsis
-
-      - name: Collect installer and compute SHA-256
-        id: artifacts
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem -Path "frontend/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
-          if (-not $installer) {
-            Write-Error "NSIS installer (.exe) was not generated."
-            exit 1
-          }
-          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash
-          "installer_path=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Determine release tag
         id: rel
         shell: pwsh
         run: |
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag_name }}" }
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            Write-Error "Release tag could not be determined."
+            exit 1
+          }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Collect installer, updater signature, generate latest.json, and compute SHA-256
+        id: artifacts
+        shell: pwsh
+        run: |
+          $nsisDir = "frontend/src-tauri/target/release/bundle/nsis"
+          $installer = Get-ChildItem -Path "$nsisDir/*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            Write-Error "NSIS installer (.exe) was not generated."
+            exit 1
+          }
+          $sig = Get-ChildItem -Path "$nsisDir/*.sig" | Select-Object -First 1
+          if (-not $sig) {
+            Write-Error "Updater signature (.sig) was not generated. Ensure createUpdaterArtifacts is true and TAURI_SIGNING_PRIVATE_KEY is valid."
+            exit 1
+          }
+          $tauriConf = Get-Content -Raw "frontend/src-tauri/tauri.conf.json" | ConvertFrom-Json
+          $appVersion = $tauriConf.version
+          $latestJson = "frontend/src-tauri/target/release/bundle/latest.json"
+          node frontend/scripts/generate-updater-manifest.mjs `
+            --tauri-conf "frontend/src-tauri/tauri.conf.json" `
+            --version "$appVersion" `
+            --notes "LearnForge Desktop ${{ steps.rel.outputs.tag }}" `
+            --installer "$($installer.FullName)" `
+            --sig "$($sig.FullName)" `
+            --repo "${{ github.repository }}" `
+            --tag "${{ steps.rel.outputs.tag }}" `
+            --output "$latestJson"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $latestJson)) {
+            Write-Error "Failed to generate Tauri updater latest.json metadata."
+            exit 1
+          }
+          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash
+          "installer_path=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sig_path=$($sig.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "latest_json_path=$latestJson" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -109,7 +151,10 @@ jobs:
           name: LearnForge Desktop ${{ steps.rel.outputs.tag }}
           draft: false
           prerelease: false
-          files: ${{ steps.artifacts.outputs.installer_path }}
+          files: |
+            ${{ steps.artifacts.outputs.installer_path }}
+            ${{ steps.artifacts.outputs.sig_path }}
+            ${{ steps.artifacts.outputs.latest_json_path }}
           body: |
             ## LearnForge Desktop ${{ steps.rel.outputs.tag }}
 

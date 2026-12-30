@@ -625,6 +625,7 @@ export interface EnrollmentResponse {
   offeringId: string;
   courseId: string;
   studentUserId: string;
+  studentRegistrationNumber?: string | null;
   status: string;
   enrolledAt: string;
   endedAt: string | null;
@@ -647,7 +648,8 @@ export interface EnrollmentTransferResponse {
 }
 
 export interface TransferEnrollmentRequest {
-  studentUserId: string;
+  studentUserId?: string;
+  registrationNumber?: string;
   fromOfferingId: string;
   toOfferingId: string;
   reason?: string;

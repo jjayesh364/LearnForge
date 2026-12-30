@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SafeMarkdown } from '../components/student/SafeMarkdown';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1137,5 +1138,36 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
     // Provider outage shows safe error message without claiming compilation error
     fireEvent.click(runBtn);
     expect(await screen.findByText(/Execution unavailable/i)).toBeInTheDocument();
+  });
+
+  it('renders Markdown fenced code blocks and inline code visibly in both light and dark themes', () => {
+    const lessonMarkdown = [
+      '## Java Loop Example',
+      '',
+      'Use `int sum = 0;` before the loop:',
+      '',
+      '```java',
+      'public class Demo {',
+      '  public static void main(String[] args) {',
+      '    System.out.println("Hello LearnForge");',
+      '  }',
+      '}',
+      '```',
+    ].join('\n');
+
+    document.documentElement.setAttribute('data-theme', 'dark');
+    const { rerender } = render(<SafeMarkdown content={lessonMarkdown} />);
+
+    const codeEl = screen.getByText(/System\.out\.println\("Hello LearnForge"\);/);
+    expect(codeEl).toBeInTheDocument();
+    expect(codeEl.className).toContain('text-[#f5f5f4]');
+    expect(screen.getByText('int sum = 0;')).toBeInTheDocument();
+    expect(screen.getByText('Code')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy/i })).toBeInTheDocument();
+
+    document.documentElement.setAttribute('data-theme', 'light');
+    rerender(<SafeMarkdown content={lessonMarkdown} />);
+    expect(screen.getByText(/System\.out\.println\("Hello LearnForge"\);/)).toBeInTheDocument();
+    document.documentElement.removeAttribute('data-theme');
   });
 });

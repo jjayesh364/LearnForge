@@ -226,10 +226,17 @@ export const facultyControlPlaneService = {
     return apiRequest<EnrollmentResponse[]>(`/api/v1/faculty/offerings/${offeringId}/enrollments`);
   },
 
-  async enrollStudentDirect(offeringId: string, studentUserId: string): Promise<EnrollmentResponse> {
+  async enrollStudentDirect(
+    offeringId: string,
+    studentOrPayload: string | { studentUserId?: string; registrationNumber?: string },
+  ): Promise<EnrollmentResponse> {
+    const body =
+      typeof studentOrPayload === 'string'
+        ? { studentUserId: studentOrPayload }
+        : studentOrPayload;
     return apiRequest<EnrollmentResponse>(`/api/v1/faculty/offerings/${offeringId}/enrollments`, {
       method: 'POST',
-      body: { studentUserId },
+      body,
     });
   },
 

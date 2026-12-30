@@ -29,9 +29,9 @@ export function FacultyStudentsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DROPPED'>('ALL');
   const [page, setPage] = useState(0);
   const [mapGroupId, setMapGroupId] = useState('');
-  const [directStudentUuid, setDirectStudentUuid] = useState('');
+  const [directRegistrationNumber, setDirectRegistrationNumber] = useState('');
   const [enrollmentToDrop, setEnrollmentToDrop] = useState<EnrollmentResponse | null>(null);
-  const [transferStudentUuid, setTransferStudentUuid] = useState('');
+  const [transferRegistrationNumber, setTransferRegistrationNumber] = useState('');
   const [transferTargetOfferingId, setTransferTargetOfferingId] = useState('');
   const [transferReason, setTransferReason] = useState('');
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'error'; message: string } | null>(
@@ -99,17 +99,16 @@ export function FacultyStudentsPage() {
 
   const enrollMutation = useMutation({
     mutationFn: async () => {
-      if (!selectedOffering || !directStudentUuid.trim()) {
-        throw new Error('Enter a valid student UUID.');
+      if (!selectedOffering || !directRegistrationNumber.trim()) {
+        throw new Error('Enter a valid student registration number.');
       }
-      return facultyControlPlaneService.enrollStudentDirect(
-        selectedOffering.id,
-        directStudentUuid.trim(),
-      );
+      return facultyControlPlaneService.enrollStudentDirect(selectedOffering.id, {
+        registrationNumber: directRegistrationNumber.trim(),
+      });
     },
     onSuccess: async () => {
       setFeedback({ variant: 'success', message: 'Student enrolled directly.' });
-      setDirectStudentUuid('');
+      setDirectRegistrationNumber('');
       await queryClient.invalidateQueries({ queryKey: ['faculty', 'offering-enrollments'] });
     },
     onError: (err) => setFeedback({ variant: 'error', message: getErrorMessage(err, 'Unable to enroll student.') }),
@@ -134,11 +133,11 @@ export function FacultyStudentsPage() {
 
   const transferMutation = useMutation({
     mutationFn: async () => {
-      if (!selectedOffering || !transferStudentUuid.trim() || !transferTargetOfferingId) {
-        throw new Error('Enter a student UUID and choose a target offering.');
+      if (!selectedOffering || !transferRegistrationNumber.trim() || !transferTargetOfferingId) {
+        throw new Error('Enter a student registration number and choose a target offering.');
       }
       return facultyControlPlaneService.transferStudent({
-        studentUserId: transferStudentUuid.trim(),
+        registrationNumber: transferRegistrationNumber.trim(),
         fromOfferingId: selectedOffering.id,
         toOfferingId: transferTargetOfferingId,
         reason: transferReason.trim() || undefined,
@@ -146,7 +145,7 @@ export function FacultyStudentsPage() {
     },
     onSuccess: async () => {
       setFeedback({ variant: 'success', message: 'Student transferred to target offering.' });
-      setTransferStudentUuid('');
+      setTransferRegistrationNumber('');
       setTransferReason('');
       await queryClient.invalidateQueries({ queryKey: ['faculty', 'offering-enrollments'] });
     },
@@ -158,7 +157,7 @@ export function FacultyStudentsPage() {
     return (enrollmentsQuery.data ?? []).filter((e) => {
       if (statusFilter !== 'ALL' && e.status !== statusFilter) return false;
       if (!q) return true;
-      return e.studentUserId.toLowerCase().includes(q);
+      return (e.studentRegistrationNumber ?? '').toLowerCase().includes(q);
     });
   }, [enrollmentsQuery.data, search, statusFilter]);
 
@@ -198,7 +197,7 @@ export function FacultyStudentsPage() {
             Students &amp; Groups
           </h1>
           <p className="mt-1 text-sm text-charcoal-muted">
-            Manage cohort group mappings and UUID-isolated student enrollments for your offerings.
+            Manage cohort group mappings and student enrollments for your offerings.
           </p>
         </div>
         <select
@@ -289,21 +288,25 @@ export function FacultyStudentsPage() {
         <Card className="rounded-2xl">
           <CardHeader>
             <CardTitle className="text-base">Direct Student Enrollment</CardTitle>
-            <CardDescription>Enroll an individual student by UUID.</CardDescription>
+            <CardDescription>Enroll an individual student by college registration number.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            <label htmlFor="direct-enroll-reg" className="block text-xs font-semibold text-charcoal">
+              Student Registration Number
+            </label>
             <input
+              id="direct-enroll-reg"
               type="text"
-              aria-label="Student UUID"
-              value={directStudentUuid}
-              onChange={(e) => setDirectStudentUuid(e.target.value)}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              aria-label="Student Registration Number"
+              value={directRegistrationNumber}
+              onChange={(e) => setDirectRegistrationNumber(e.target.value)}
+              placeholder="Enter student registration number (e.g. 2502050107)"
               className="w-full rounded-xl border border-sand-strong bg-cream px-3 py-2 font-mono text-xs text-charcoal"
             />
             <Button
               size="sm"
               variant="primary"
-              disabled={!directStudentUuid.trim() || enrollMutation.isPending}
+              disabled={!directRegistrationNumber.trim() || enrollMutation.isPending}
               onClick={() => enrollMutation.mutate()}
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -319,12 +322,16 @@ export function FacultyStudentsPage() {
             <CardDescription>Move an enrolled student to another section.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
+            <label htmlFor="transfer-reg" className="block text-xs font-semibold text-charcoal">
+              Student Registration Number
+            </label>
             <input
+              id="transfer-reg"
               type="text"
-              aria-label="Transfer student UUID"
-              value={transferStudentUuid}
-              onChange={(e) => setTransferStudentUuid(e.target.value)}
-              placeholder="Student UUID"
+              aria-label="Transfer Student Registration Number"
+              value={transferRegistrationNumber}
+              onChange={(e) => setTransferRegistrationNumber(e.target.value)}
+              placeholder="Enter student registration number"
               className="w-full rounded-xl border border-sand-strong bg-cream px-3 py-2 font-mono text-xs text-charcoal"
             />
             <select
@@ -369,7 +376,7 @@ export function FacultyStudentsPage() {
           <div>
             <CardTitle>Enrolled Students Roster</CardTitle>
             <CardDescription>
-              Privacy-isolated student UUIDs enrolled in {selectedOffering.title}.
+              Students enrolled in {selectedOffering.title} by college registration number.
             </CardDescription>
           </div>
         </CardHeader>
@@ -381,7 +388,7 @@ export function FacultyStudentsPage() {
                 setSearch(v);
                 setPage(0);
               }}
-              placeholder="Filter by student UUID..."
+              placeholder="Filter by registration number..."
               ariaLabel="Filter enrolled students"
               className="flex-1"
             />
@@ -404,9 +411,13 @@ export function FacultyStudentsPage() {
             caption="Enrolled students roster"
             columns={[
               {
-                id: 'uuid',
-                header: 'Student UUID',
-                cell: (row) => <span className="font-mono text-xs">{row.studentUserId}</span>,
+                id: 'registrationNumber',
+                header: 'Registration Number',
+                cell: (row) => (
+                  <span className="font-mono text-xs">
+                    {row.studentRegistrationNumber || 'Pending Assignment'}
+                  </span>
+                ),
               },
               {
                 id: 'status',
@@ -458,7 +469,7 @@ export function FacultyStudentsPage() {
             data={pagedEnrollments}
             getRowKey={(row) => row.id}
             emptyTitle="No enrollments found"
-            emptyDescription="Map a cohort group or enroll a student by UUID above."
+            emptyDescription="Map a cohort group or enroll a student by registration number above."
           />
 
           {totalPages > 1 ? (

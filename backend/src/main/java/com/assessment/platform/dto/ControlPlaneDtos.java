@@ -169,7 +169,11 @@ public final class ControlPlaneDtos {
     }
 
     public record DirectEnrollRequest(
-            @NotNull UUID studentUserId) {
+            UUID studentUserId,
+            @Size(max = 64) String registrationNumber) {
+        public DirectEnrollRequest(UUID studentUserId) {
+            this(studentUserId, null);
+        }
     }
 
     public record DropEnrollmentRequest(
@@ -186,14 +190,43 @@ public final class ControlPlaneDtos {
             Instant endedAt,
             String endedReason,
             boolean hasDirectSource,
-            long activeGroupSourceCount) {
+            long activeGroupSourceCount,
+            String studentRegistrationNumber) {
+        public EnrollmentResponse(
+                UUID id,
+                UUID offeringId,
+                UUID courseId,
+                UUID studentUserId,
+                String status,
+                Instant enrolledAt,
+                Instant endedAt,
+                String endedReason,
+                boolean hasDirectSource,
+                long activeGroupSourceCount) {
+            this(id, offeringId, courseId, studentUserId, status, enrolledAt, endedAt, endedReason,
+                    hasDirectSource, activeGroupSourceCount, null);
+        }
+
+        public EnrollmentResponse withStudentRegistrationNumber(String registrationNumber) {
+            return new EnrollmentResponse(
+                    id, offeringId, courseId, studentUserId, status, enrolledAt, endedAt, endedReason,
+                    hasDirectSource, activeGroupSourceCount, registrationNumber);
+        }
     }
 
     public record TransferEnrollmentRequest(
-            @NotNull UUID studentUserId,
+            UUID studentUserId,
+            @Size(max = 64) String registrationNumber,
             @NotNull UUID fromOfferingId,
             @NotNull UUID toOfferingId,
             @Size(max = 500) String reason) {
+        public TransferEnrollmentRequest(
+                UUID studentUserId,
+                UUID fromOfferingId,
+                UUID toOfferingId,
+                String reason) {
+            this(studentUserId, null, fromOfferingId, toOfferingId, reason);
+        }
     }
 
     public record EnrollmentTransferResponse(

@@ -5,6 +5,7 @@ import { GraduationCap, KeyRound, ShieldCheck, User } from 'lucide-react';
 import { buttonClasses } from '../../components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import { StatusPill } from '../../components/ui/StatusPill';
+import { DesktopAboutSection } from '../../components/DesktopAboutSection';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/cn';
 import { studentLearningService } from '../../services/studentLearningService';
@@ -90,6 +91,8 @@ export function StudentSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <DesktopAboutSection />
     </div>
   );
 }

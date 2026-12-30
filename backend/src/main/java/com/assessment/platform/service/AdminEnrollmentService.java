@@ -79,14 +79,16 @@ public class AdminEnrollmentService {
 
     @Transactional(readOnly = true)
     public List<ControlPlaneDtos.EnrollmentResponse> listEnrollments(UUID offeringId, UUID studentUserId) {
+        List<ControlPlaneDtos.EnrollmentResponse> rows;
         if (offeringId != null) {
             requireOffering(offeringId);
-            return repository.listEnrollmentsByOffering(offeringId);
+            rows = repository.listEnrollmentsByOffering(offeringId);
+        } else if (studentUserId != null) {
+            rows = repository.listEnrollmentsByStudent(studentUserId);
+        } else {
+            throw new InvalidOperationException("Provide offeringId or studentUserId filter.");
         }
-        if (studentUserId != null) {
-            return repository.listEnrollmentsByStudent(studentUserId);
-        }
-        throw new InvalidOperationException("Provide offeringId or studentUserId filter.");
+        return enrichEnrollmentsWithRegistrationNumbers(rows);
     }
 
     @Transactional
@@ -99,20 +101,21 @@ public class AdminEnrollmentService {
         if (!"ACTIVE".equals(offering.status())) {
             throw new InvalidOperationException("Cannot enroll students into an archived offering.");
         }
-        if (!repository.verifyActiveStudentExists(request.studentUserId())) {
+        UUID studentId = resolveStudentId(request.studentUserId(), request.registrationNumber());
+        if (!repository.verifyActiveStudentExists(studentId)) {
             throw new InvalidOperationException("Target user must be an ACTIVE student account.");
         }
         ControlPlaneDtos.EnrollmentResponse enrolled = repository.upsertEnrollmentWithSource(
-                offeringId, offering.courseId(), request.studentUserId(), "DIRECT", null, adminUserId);
+                offeringId, offering.courseId(), studentId, "DIRECT", null, adminUserId);
 
         auditService.recordEvent(
                 adminUserId,
                 AuditAction.ENROLLMENT_CREATED,
                 "COURSE_OFFERING_ENROLLMENT",
                 enrolled.id().toString(),
-                Map.of("offeringId", offeringId.toString(), "studentUserId", request.studentUserId().toString()),
+                Map.of("offeringId", offeringId.toString(), "studentUserId", studentId.toString()),
                 ipAddress);
-        return enrolled;
+        return enrichEnrollmentsWithRegistrationNumbers(List.of(enrolled)).get(0);
     }
 
     @Transactional
@@ -154,8 +157,9 @@ public class AdminEnrollmentService {
             throw new InvalidOperationException("Destination offering must be ACTIVE.");
         }
 
+        UUID studentId = resolveStudentId(request.studentUserId(), request.registrationNumber());
         ControlPlaneDtos.EnrollmentTransferResponse transfer = repository.transferEnrollmentCanonicalLockOrder(
-                request.studentUserId(),
+                studentId,
                 request.fromOfferingId(),
                 request.toOfferingId(),
                 fromOffering.courseId(),
@@ -171,11 +175,33 @@ public class AdminEnrollmentService {
                 "COURSE_OFFERING_TRANSFER",
                 transfer.id().toString(),
                 Map.of(
-                        "studentUserId", request.studentUserId().toString(),
+                        "studentUserId", studentId.toString(),
                         "fromOfferingId", request.fromOfferingId().toString(),
                         "toOfferingId", request.toOfferingId().toString()),
                 ipAddress);
         return transfer;
+    }
+
+    private UUID resolveStudentId(UUID studentUserId, String registrationNumber) {
+        if (registrationNumber != null && !registrationNumber.isBlank()) {
+            return repository.resolveActiveStudentIdByRegistrationNumber(registrationNumber);
+        }
+        if (studentUserId != null) {
+            return studentUserId;
+        }
+        throw new InvalidOperationException("Student registration number or user ID is required.");
+    }
+
+    private List<ControlPlaneDtos.EnrollmentResponse> enrichEnrollmentsWithRegistrationNumbers(
+            List<ControlPlaneDtos.EnrollmentResponse> rows) {
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        Map<UUID, String> regMap = repository.findRegistrationNumbersByUserIds(
+                rows.stream().map(ControlPlaneDtos.EnrollmentResponse::studentUserId).toList());
+        return rows.stream()
+                .map(r -> r.withStudentRegistrationNumber(regMap.get(r.studentUserId())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
