@@ -28,7 +28,18 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
@@ -456,6 +467,433 @@ class ReviewStudioPerformanceAndBatchingTests {
         verify(aiStudioRepo, times(1)).loadReviewChapters(versionId);
         verify(codingVal, never()).syncAndGetValidationStatus(any(), any());
         verify(aiStudioRepo, never()).listJobSources(any());
+    }
+
+    @Test
+    void getReviewStudioWorkspaceReturnsImmediatelyAndDeduplicatesAsyncCodingValidationSyncWithPartialFailureIsolation()
+            throws Exception {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        AiCourseGenerationService aiGenService = mock(AiCourseGenerationService.class);
+        AdminCourseVersionService versionService = mock(AdminCourseVersionService.class);
+        AuditService auditService = mock(AuditService.class);
+
+        AdminReviewStudioService service = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService);
+
+        UUID courseId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        when(courseRepo.findVersionById(versionId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "PENDING_REVIEW", "DRAFT", adminId, null, null, null, null, now, now)));
+        when(courseRepo.findCourseById(courseId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseSummaryResponse(
+                        courseId, "CSC2104", "Object Oriented Programming", "Desc",
+                        adminId, "AI_GENERATED", "ACTIVE", now, now, 1, 1, "DRAFT")));
+
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> nineChapters = new ArrayList<>();
+        List<UUID> problemIds = new ArrayList<>();
+        for (int i = 1; i <= 9; i++) {
+            UUID chId = UUID.randomUUID();
+            UUID probId = UUID.randomUUID();
+            problemIds.add(probId);
+            AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                    probId, chId, "Lab " + i, "Prompt", "In", "Out", "Constraints", "MEDIUM",
+                    "public class Main {}", "public class Main {}", 70, 2000, 256,
+                    "QUEUED", "STARTER_COMPILE", "Queued", null,
+                    List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), probId, 1, true, "1", "1", 100, now)),
+                    List.of(), List.of(), now, now, "QUEUED", "PENDING", i == 9);
+            AiCourseStudioDtos.ReviewStudioAssessmentDto coding = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                    UUID.randomUUID(), versionId, chId, "CODING", "Lab " + i, "Instructions", 70,
+                    true, true, "PENDING_REVIEW", null, null, probId, cp, List.of(), now, now);
+            nineChapters.add(new AiCourseStudioDtos.ReviewStudioChapterDto(
+                    chId, versionId, chId, i, "Chapter " + i, "Summary",
+                    List.of("Obj"), List.of("Topic"), 60,
+                    "PENDING_REVIEW", null, null, List.of(), List.of(coding), List.of(), now, now));
+        }
+
+        when(aiStudioRepo.loadReviewChapters(versionId)).thenReturn(nineChapters);
+        when(aiStudioRepo.findLatestJobForVersion(versionId)).thenReturn(Optional.empty());
+
+        CountDownLatch firstSyncStarted = new CountDownLatch(1);
+        CountDownLatch releaseSync = new CountDownLatch(1);
+        CountDownLatch allSynced = new CountDownLatch(9);
+        AtomicInteger syncCalls = new AtomicInteger(0);
+
+        when(codingVal.syncAndGetValidationStatus(any(), any())).thenAnswer(inv -> {
+            UUID pid = inv.getArgument(0);
+            firstSyncStarted.countDown();
+            releaseSync.await(5, TimeUnit.SECONDS);
+            syncCalls.incrementAndGet();
+            try {
+                if (pid.equals(problemIds.get(1))) {
+                    throw new RuntimeException("Simulated partial worker failure");
+                }
+                return null;
+            } finally {
+                allSynced.countDown();
+            }
+        });
+
+        long t0 = System.nanoTime();
+        AiCourseStudioDtos.ReviewStudioWorkspaceResponse first = service.getReviewStudioWorkspace(versionId, adminId);
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+
+        assertThat(first.chapters()).hasSize(9);
+        assertThat(elapsedMs).isLessThan(1500L);
+        assertThat(firstSyncStarted.await(3, TimeUnit.SECONDS)).isTrue();
+
+        // Duplicate/concurrent poll while first sync is still running must not schedule overlapping syncs
+        service.getReviewStudioWorkspace(versionId, adminId);
+        releaseSync.countDown();
+
+        assertThat(allSynced.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(syncCalls.get()).isEqualTo(9);
+        verify(aiStudioRepo, times(2)).loadReviewChapters(versionId);
+        service.shutdownValidationSyncExecutor();
+    }
+
+    @Test
+    void boundedExecutorHandlesQueueSaturationRejectionCleanupAndRecovery() throws Exception {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        AiCourseGenerationService aiGenService = mock(AiCourseGenerationService.class);
+        AdminCourseVersionService versionService = mock(AdminCourseVersionService.class);
+        AuditService auditService = mock(AuditService.class);
+
+        ThreadPoolExecutor tinyExecutor = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(2),
+                new ThreadPoolExecutor.AbortPolicy());
+
+        AdminReviewStudioService service = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService,
+                null, tinyExecutor, 2L);
+
+        UUID courseId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        when(courseRepo.findVersionById(versionId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "PENDING_REVIEW", "DRAFT", adminId, null, null, null, null, now, now)));
+        when(courseRepo.findCourseById(courseId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseSummaryResponse(
+                        courseId, "CSC2104", "Object Oriented Programming", "Desc",
+                        adminId, "AI_GENERATED", "ACTIVE", now, now, 1, 1, "DRAFT")));
+
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> nineChapters = new ArrayList<>();
+        List<UUID> problemIds = new ArrayList<>();
+        for (int i = 1; i <= 9; i++) {
+            UUID chId = UUID.randomUUID();
+            UUID probId = UUID.randomUUID();
+            problemIds.add(probId);
+            AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                    probId, chId, "Lab " + i, "Prompt", "In", "Out", "Constraints", "MEDIUM",
+                    "public class Main {}", "public class Main {}", 70, 2000, 256,
+                    "QUEUED", "STARTER_COMPILE", "Queued", null,
+                    List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), probId, 1, true, "1", "1", 100, now)),
+                    List.of(), List.of(), now, now, "QUEUED", "PENDING", false);
+            AiCourseStudioDtos.ReviewStudioAssessmentDto coding = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                    UUID.randomUUID(), versionId, chId, "CODING", "Lab " + i, "Instructions", 70,
+                    true, true, "PENDING_REVIEW", null, null, probId, cp, List.of(), now, now);
+            nineChapters.add(new AiCourseStudioDtos.ReviewStudioChapterDto(
+                    chId, versionId, chId, i, "Chapter " + i, "Summary",
+                    List.of("Obj"), List.of("Topic"), 60,
+                    "PENDING_REVIEW", null, null, List.of(), List.of(coding), List.of(), now, now));
+        }
+
+        Set<UUID> syncedIds = ConcurrentHashMap.newKeySet();
+        when(aiStudioRepo.loadReviewChapters(versionId)).thenAnswer(inv -> {
+            List<AiCourseStudioDtos.ReviewStudioChapterDto> dynamicChapters = new ArrayList<>();
+            for (int i = 0; i < nineChapters.size(); i++) {
+                AiCourseStudioDtos.ReviewStudioChapterDto ch = nineChapters.get(i);
+                UUID probId = problemIds.get(i);
+                if (!syncedIds.contains(probId)) {
+                    dynamicChapters.add(ch);
+                    continue;
+                }
+                AiCourseStudioDtos.ReviewStudioAssessmentDto oldCoding = ch.assessments().get(0);
+                AiCourseStudioDtos.ReviewStudioCodingProblemDto oldCp = oldCoding.codingProblem();
+                AiCourseStudioDtos.ReviewStudioCodingProblemDto validCp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                        oldCp.id(), oldCp.chapterId(), oldCp.title(), oldCp.promptMarkdown(),
+                        oldCp.inputFormat(), oldCp.outputFormat(), oldCp.constraintsText(), oldCp.difficulty(),
+                        oldCp.starterCode(), oldCp.referenceSolutionCode(), oldCp.passingScorePercent(),
+                        oldCp.timeLimitMs(), oldCp.memoryLimitMb(), "VALID", "COMPLETED", "Passed", now,
+                        oldCp.publicTestCases(), oldCp.hiddenTestCases(), oldCp.latestValidationResults(),
+                        oldCp.createdAt(), oldCp.updatedAt(), "PASSED", "COMPLETED", false);
+                AiCourseStudioDtos.ReviewStudioAssessmentDto validCoding = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                        oldCoding.id(), oldCoding.courseVersionId(), oldCoding.chapterId(), oldCoding.assessmentType(),
+                        oldCoding.title(), oldCoding.instructionsMarkdown(), oldCoding.passingScorePercent(),
+                        oldCoding.isRequired(), oldCoding.isActive(), oldCoding.reviewStatus(),
+                        oldCoding.reviewNotes(), oldCoding.reviewedAt(), oldCoding.codingProblemId(),
+                        validCp, oldCoding.questions(), oldCoding.createdAt(), oldCoding.updatedAt());
+                dynamicChapters.add(new AiCourseStudioDtos.ReviewStudioChapterDto(
+                        ch.id(), ch.courseVersionId(), ch.lineageId(), ch.chapterOrder(), ch.title(), ch.summary(),
+                        ch.learningObjectives(), ch.topicsCovered(), ch.estimatedLearningMinutes(),
+                        ch.reviewStatus(), ch.reviewNotes(), ch.reviewedAt(), ch.lessons(),
+                        List.of(validCoding), ch.warnings(), ch.createdAt(), ch.updatedAt()));
+            }
+            return dynamicChapters;
+        });
+        when(aiStudioRepo.findLatestJobForVersion(versionId)).thenReturn(Optional.empty());
+
+        CountDownLatch twoWorkersBusy = new CountDownLatch(2);
+        CountDownLatch releaseWorkers = new CountDownLatch(1);
+        CountDownLatch firstBatchDone = new CountDownLatch(4);
+
+        when(codingVal.syncAndGetValidationStatus(any(), any())).thenAnswer(inv -> {
+            UUID pid = inv.getArgument(0);
+            if (syncedIds.isEmpty()) {
+                twoWorkersBusy.countDown();
+                releaseWorkers.await(5, TimeUnit.SECONDS);
+            }
+            syncedIds.add(pid);
+            firstBatchDone.countDown();
+            return null;
+        });
+
+        // 2 running + 2 queued = 4 accepted; 5 rejected without throwing
+        AiCourseStudioDtos.ReviewStudioWorkspaceResponse workspace = service.getReviewStudioWorkspace(versionId, adminId);
+        assertThat(workspace.chapters()).hasSize(9);
+        assertThat(twoWorkersBusy.await(3, TimeUnit.SECONDS)).isTrue();
+        // Rejected IDs must have been cleaned up immediately (at most 4 in-flight)
+        assertThat(service.inFlightValidationSyncCount()).isLessThanOrEqualTo(4);
+
+        releaseWorkers.countDown();
+        assertThat(firstBatchDone.await(5, TimeUnit.SECONDS)).isTrue();
+        // Wait briefly for finally block to remove remaining in-flight IDs
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (service.inFlightValidationSyncCount() > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(service.inFlightValidationSyncCount()).isZero();
+        assertThat(syncedIds).hasSize(4);
+
+        // Next workspace load recovers the remaining QUEUED problems
+        service.getReviewStudioWorkspace(versionId, adminId);
+        deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (syncedIds.size() < 9 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        // One more load if a second wave was still saturated (4 + 4 + 1)
+        if (syncedIds.size() < 9) {
+            service.getReviewStudioWorkspace(versionId, adminId);
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (syncedIds.size() < 9 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+        }
+        assertThat(syncedIds).hasSize(9);
+        service.shutdownValidationSyncExecutor();
+    }
+
+    @Test
+    void gracefulShutdownAndInterruptedShutdownCleanlyDrainAndRestoreInterruptFlag() throws Exception {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        AiCourseGenerationService aiGenService = mock(AiCourseGenerationService.class);
+        AdminCourseVersionService versionService = mock(AdminCourseVersionService.class);
+        AuditService auditService = mock(AuditService.class);
+
+        UUID courseId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID chId = UUID.randomUUID();
+        UUID probId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        when(courseRepo.findVersionById(versionId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "PENDING_REVIEW", "DRAFT", adminId, null, null, null, null, now, now)));
+        when(courseRepo.findCourseById(courseId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseSummaryResponse(
+                        courseId, "CSC2104", "Object Oriented Programming", "Desc",
+                        adminId, "AI_GENERATED", "ACTIVE", now, now, 1, 1, "DRAFT")));
+
+        AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                probId, chId, "Lab 1", "Prompt", "In", "Out", "Constraints", "MEDIUM",
+                "public class Main {}", "public class Main {}", 70, 2000, 256,
+                "QUEUED", "STARTER_COMPILE", "Queued", null,
+                List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), probId, 1, true, "1", "1", 100, now)),
+                List.of(), List.of(), now, now, "QUEUED", "PENDING", false);
+        AiCourseStudioDtos.ReviewStudioAssessmentDto coding = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                UUID.randomUUID(), versionId, chId, "CODING", "Lab 1", "Instructions", 70,
+                true, true, "PENDING_REVIEW", null, null, probId, cp, List.of(), now, now);
+        when(aiStudioRepo.loadReviewChapters(versionId)).thenReturn(List.of(
+                new AiCourseStudioDtos.ReviewStudioChapterDto(
+                        chId, versionId, chId, 1, "Chapter 1", "Summary",
+                        List.of("Obj"), List.of("Topic"), 60,
+                        "PENDING_REVIEW", null, null, List.of(), List.of(coding), List.of(), now, now)));
+        when(aiStudioRepo.findLatestJobForVersion(versionId)).thenReturn(Optional.empty());
+
+        // 1. Graceful shutdown drains active task cleanly
+        ThreadPoolExecutor gracefulExec = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(4), new ThreadPoolExecutor.AbortPolicy());
+        AdminReviewStudioService gracefulService = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService, null, gracefulExec, 2L);
+
+        CountDownLatch taskStarted = new CountDownLatch(1);
+        CountDownLatch allowFinish = new CountDownLatch(1);
+        AtomicBoolean taskCompleted = new AtomicBoolean(false);
+        when(codingVal.syncAndGetValidationStatus(any(), any())).thenAnswer(inv -> {
+            taskStarted.countDown();
+            allowFinish.await(2, TimeUnit.SECONDS);
+            taskCompleted.set(true);
+            return null;
+        });
+
+        gracefulService.getReviewStudioWorkspace(versionId, adminId);
+        assertThat(taskStarted.await(2, TimeUnit.SECONDS)).isTrue();
+        Thread releaseThread = new Thread(() -> {
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            allowFinish.countDown();
+        });
+        releaseThread.start();
+        gracefulService.shutdownValidationSyncExecutor();
+        releaseThread.join(2000);
+        assertThat(taskCompleted.get()).isTrue();
+        assertThat(gracefulService.inFlightValidationSyncCount()).isZero();
+
+        // 2. Interrupted shutdown restores interrupt flag and clears in-flight IDs
+        ThreadPoolExecutor interruptExec = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(4), new ThreadPoolExecutor.AbortPolicy());
+        AdminReviewStudioService interruptService = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService, null, interruptExec, 5L);
+
+        CountDownLatch blockedStarted = new CountDownLatch(1);
+        when(codingVal.syncAndGetValidationStatus(any(), any())).thenAnswer(inv -> {
+            blockedStarted.countDown();
+            Thread.sleep(5000);
+            return null;
+        });
+
+        interruptService.getReviewStudioWorkspace(versionId, adminId);
+        assertThat(blockedStarted.await(2, TimeUnit.SECONDS)).isTrue();
+
+        Thread caller = Thread.currentThread();
+        Thread interrupter = new Thread(() -> {
+            try {
+                Thread.sleep(80);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            caller.interrupt();
+        });
+        interrupter.start();
+        try {
+            interruptService.shutdownValidationSyncExecutor();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted(); // clear interrupt flag for subsequent tests
+            interrupter.join(2000);
+        }
+        assertThat(interruptService.inFlightValidationSyncCount()).isZero();
+    }
+
+    @Test
+    void concurrentWorkspaceLoadsDeduplicateAsyncValidationSyncs() throws Exception {
+        AdminCourseJdbcRepository courseRepo = mock(AdminCourseJdbcRepository.class);
+        AdminCurriculumJdbcRepository curriculumRepo = mock(AdminCurriculumJdbcRepository.class);
+        AdminAssessmentJdbcRepository assessmentRepo = mock(AdminAssessmentJdbcRepository.class);
+        AiCourseStudioJdbcRepository aiStudioRepo = mock(AiCourseStudioJdbcRepository.class);
+        AdminCodingValidationService codingVal = mock(AdminCodingValidationService.class);
+        AiCourseGenerationService aiGenService = mock(AiCourseGenerationService.class);
+        AdminCourseVersionService versionService = mock(AdminCourseVersionService.class);
+        AuditService auditService = mock(AuditService.class);
+
+        AdminReviewStudioService service = new AdminReviewStudioService(
+                courseRepo, curriculumRepo, assessmentRepo, aiStudioRepo,
+                codingVal, aiGenService, versionService, auditService);
+
+        UUID courseId = UUID.randomUUID();
+        UUID versionId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        when(courseRepo.findVersionById(versionId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "PENDING_REVIEW", "DRAFT", adminId, null, null, null, null, now, now)));
+        when(courseRepo.findCourseById(courseId)).thenReturn(Optional.of(
+                new CourseStudioDtos.CourseSummaryResponse(
+                        courseId, "CSC2104", "Object Oriented Programming", "Desc",
+                        adminId, "AI_GENERATED", "ACTIVE", now, now, 1, 1, "DRAFT")));
+
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> nineChapters = new ArrayList<>();
+        for (int i = 1; i <= 9; i++) {
+            UUID chId = UUID.randomUUID();
+            UUID probId = UUID.randomUUID();
+            AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = new AiCourseStudioDtos.ReviewStudioCodingProblemDto(
+                    probId, chId, "Lab " + i, "Prompt", "In", "Out", "Constraints", "MEDIUM",
+                    "public class Main {}", "public class Main {}", 70, 2000, 256,
+                    "QUEUED", "STARTER_COMPILE", "Queued", null,
+                    List.of(new AiCourseStudioDtos.ReviewStudioCodingCaseDto(UUID.randomUUID(), probId, 1, true, "1", "1", 100, now)),
+                    List.of(), List.of(), now, now, "QUEUED", "PENDING", false);
+            AiCourseStudioDtos.ReviewStudioAssessmentDto coding = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                    UUID.randomUUID(), versionId, chId, "CODING", "Lab " + i, "Instructions", 70,
+                    true, true, "PENDING_REVIEW", null, null, probId, cp, List.of(), now, now);
+            nineChapters.add(new AiCourseStudioDtos.ReviewStudioChapterDto(
+                    chId, versionId, chId, i, "Chapter " + i, "Summary",
+                    List.of("Obj"), List.of("Topic"), 60,
+                    "PENDING_REVIEW", null, null, List.of(), List.of(coding), List.of(), now, now));
+        }
+
+        when(aiStudioRepo.loadReviewChapters(versionId)).thenReturn(nineChapters);
+        when(aiStudioRepo.findLatestJobForVersion(versionId)).thenReturn(Optional.empty());
+
+        CountDownLatch syncGate = new CountDownLatch(1);
+        CountDownLatch allSynced = new CountDownLatch(9);
+        AtomicInteger syncCalls = new AtomicInteger(0);
+        when(codingVal.syncAndGetValidationStatus(any(), any())).thenAnswer(inv -> {
+            syncGate.await(5, TimeUnit.SECONDS);
+            syncCalls.incrementAndGet();
+            allSynced.countDown();
+            return null;
+        });
+
+        ExecutorService callers = Executors.newFixedThreadPool(4);
+        CountDownLatch startTogether = new CountDownLatch(1);
+        List<Future<AiCourseStudioDtos.ReviewStudioWorkspaceResponse>> futures = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            futures.add(callers.submit(() -> {
+                startTogether.await(2, TimeUnit.SECONDS);
+                return service.getReviewStudioWorkspace(versionId, adminId);
+            }));
+        }
+        startTogether.countDown();
+        for (Future<AiCourseStudioDtos.ReviewStudioWorkspaceResponse> f : futures) {
+            assertThat(f.get(5, TimeUnit.SECONDS).chapters()).hasSize(9);
+        }
+        syncGate.countDown();
+        assertThat(allSynced.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(syncCalls.get()).isEqualTo(9);
+        callers.shutdownNow();
+        service.shutdownValidationSyncExecutor();
     }
 
     @Test

@@ -12,13 +12,22 @@ import com.assessment.platform.repository.AdminCourseJdbcRepository;
 import com.assessment.platform.repository.AdminCurriculumJdbcRepository;
 import com.assessment.platform.repository.AiCourseStudioJdbcRepository;
 import com.assessment.platform.repository.CodingAssessmentRepairJdbcRepository;
+import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +56,58 @@ public class AdminReviewStudioService {
     private final AdminCourseVersionService versionService;
     private final AuditService auditService;
     private final CodingAssessmentRepairJdbcRepository repairRepository;
+    private static final int VALIDATION_SYNC_THREADS = 2;
+    private static final int VALIDATION_SYNC_QUEUE_CAPACITY = 32;
+    private static final long VALIDATION_SYNC_SHUTDOWN_TIMEOUT_SECONDS = 5L;
+
+    private final Set<UUID> inFlightValidationSyncs = ConcurrentHashMap.newKeySet();
+    private final ExecutorService validationSyncExecutor;
+    private final long shutdownTimeoutSeconds;
+
+    private static ExecutorService createDefaultValidationSyncExecutor(int queueCapacity) {
+        AtomicInteger threadNumber = new AtomicInteger(0);
+        return new ThreadPoolExecutor(
+                VALIDATION_SYNC_THREADS,
+                VALIDATION_SYNC_THREADS,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(Math.max(1, queueCapacity)),
+                runnable -> {
+                    Thread t = new Thread(runnable, "review-studio-val-sync-" + threadNumber.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    @PreDestroy
+    public void shutdownValidationSyncExecutor() {
+        validationSyncExecutor.shutdown();
+        try {
+            if (!validationSyncExecutor.awaitTermination(shutdownTimeoutSeconds, TimeUnit.SECONDS)) {
+                List<Runnable> dropped = validationSyncExecutor.shutdownNow();
+                if (!dropped.isEmpty()) {
+                    log.warn("Forced shutdown of Review Studio validation sync executor; droppedTasks={}", dropped.size());
+                }
+                if (!validationSyncExecutor.awaitTermination(1, TimeUnit.SECONDS)) {
+                    log.warn("Review Studio validation sync executor did not terminate cleanly");
+                }
+            }
+        } catch (InterruptedException ex) {
+            validationSyncExecutor.shutdownNow();
+            Thread.currentThread().interrupt();
+        } finally {
+            inFlightValidationSyncs.clear();
+        }
+    }
+
+    public int inFlightValidationSyncCount() {
+        return inFlightValidationSyncs.size();
+    }
+
+    public boolean isValidationSyncInFlight(UUID problemId) {
+        return inFlightValidationSyncs.contains(problemId);
+    }
 
     public AdminReviewStudioService(
             AdminCourseJdbcRepository courseRepository,
@@ -72,6 +133,24 @@ public class AdminReviewStudioService {
             AdminCourseVersionService versionService,
             AuditService auditService,
             CodingAssessmentRepairJdbcRepository repairRepository) {
+        this(courseRepository, curriculumRepository, assessmentRepository, aiStudioRepository,
+                codingValidationService, aiGenerationService, versionService, auditService,
+                repairRepository, createDefaultValidationSyncExecutor(VALIDATION_SYNC_QUEUE_CAPACITY),
+                VALIDATION_SYNC_SHUTDOWN_TIMEOUT_SECONDS);
+    }
+
+    public AdminReviewStudioService(
+            AdminCourseJdbcRepository courseRepository,
+            AdminCurriculumJdbcRepository curriculumRepository,
+            AdminAssessmentJdbcRepository assessmentRepository,
+            AiCourseStudioJdbcRepository aiStudioRepository,
+            AdminCodingValidationService codingValidationService,
+            AiCourseGenerationService aiGenerationService,
+            AdminCourseVersionService versionService,
+            AuditService auditService,
+            CodingAssessmentRepairJdbcRepository repairRepository,
+            ExecutorService validationSyncExecutor,
+            long shutdownTimeoutSeconds) {
         this.courseRepository = courseRepository;
         this.curriculumRepository = curriculumRepository;
         this.assessmentRepository = assessmentRepository;
@@ -81,6 +160,8 @@ public class AdminReviewStudioService {
         this.versionService = versionService;
         this.auditService = auditService;
         this.repairRepository = repairRepository;
+        this.validationSyncExecutor = validationSyncExecutor;
+        this.shutdownTimeoutSeconds = Math.max(0L, shutdownTimeoutSeconds);
     }
 
     @Transactional
@@ -93,23 +174,20 @@ public class AdminReviewStudioService {
         CourseStudioDtos.CourseSummaryResponse course = courseRepository.findCourseById(version.courseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found."));
 
-        // Load batched review chapters once; only re-load if an in-flight coding validation is synced.
+        // Load batched review chapters once and return immediately without blocking on coding validation sync.
         List<AiCourseStudioDtos.ReviewStudioChapterDto> rawChapters = aiStudioRepository.loadReviewChapters(versionId);
-        boolean syncedAny = false;
+        Set<UUID> pendingProblemIds = new LinkedHashSet<>();
         for (AiCourseStudioDtos.ReviewStudioChapterDto ch : rawChapters) {
             for (AiCourseStudioDtos.ReviewStudioAssessmentDto a : ch.assessments()) {
                 if ("CODING".equals(a.assessmentType())
                         && a.codingProblem() != null
                         && ("QUEUED".equals(a.codingProblem().validationStatus())
                                 || a.codingProblem().workerUnavailable())) {
-                    codingValidationService.syncAndGetValidationStatus(a.codingProblem().id(), adminUserId);
-                    syncedAny = true;
+                    pendingProblemIds.add(a.codingProblem().id());
                 }
             }
         }
-        if (syncedAny) {
-            rawChapters = aiStudioRepository.loadReviewChapters(versionId);
-        }
+        int scheduledSyncCount = scheduleAsyncValidationSync(pendingProblemIds, adminUserId);
 
         List<AiCourseStudioDtos.ReviewStudioChapterDto> enrichedChapters = new ArrayList<>(rawChapters.size());
         for (AiCourseStudioDtos.ReviewStudioChapterDto ch : rawChapters) {
@@ -131,11 +209,51 @@ public class AdminReviewStudioService {
         AiCourseStudioDtos.PublicationChecklistDto checklist = computePublicationChecklist(
                 versionId, version, enrichedChapters);
 
-        log.info("Loaded Review Studio workspace versionId={} chapters={} syncedCoding={} elapsedMs={}",
-                versionId, enrichedChapters.size(), syncedAny, System.currentTimeMillis() - startMs);
+        log.info("Loaded Review Studio workspace versionId={} chapters={} asyncValidationSyncScheduled={} elapsedMs={}",
+                versionId, enrichedChapters.size(), scheduledSyncCount, System.currentTimeMillis() - startMs);
 
         return new AiCourseStudioDtos.ReviewStudioWorkspaceResponse(
                 course, version, latestJob, summary, checklist, enrichedChapters);
+    }
+
+    private int scheduleAsyncValidationSync(Set<UUID> problemIds, UUID adminUserId) {
+        if (problemIds == null || problemIds.isEmpty()) {
+            return 0;
+        }
+        int scheduledCount = 0;
+        List<UUID> rejectedProblemIds = new ArrayList<>();
+        String rejectionReason = null;
+
+        for (UUID problemId : problemIds) {
+            if (!inFlightValidationSyncs.add(problemId)) {
+                continue;
+            }
+            try {
+                validationSyncExecutor.execute(() -> {
+                    try {
+                        codingValidationService.syncAndGetValidationStatus(problemId, adminUserId);
+                    } catch (Exception ex) {
+                        log.warn("Async coding validation sync failed for problemId={}: {}", problemId, ex.getMessage());
+                    } finally {
+                        inFlightValidationSyncs.remove(problemId);
+                    }
+                });
+                scheduledCount++;
+            } catch (RejectedExecutionException ex) {
+                inFlightValidationSyncs.remove(problemId);
+                rejectedProblemIds.add(problemId);
+                rejectionReason = ex.getMessage();
+            } catch (RuntimeException | Error ex) {
+                inFlightValidationSyncs.remove(problemId);
+                throw ex;
+            }
+        }
+
+        if (!rejectedProblemIds.isEmpty()) {
+            log.warn("Rejected async coding validation sync tasks problemIds={} reason={}",
+                    rejectedProblemIds, rejectionReason);
+        }
+        return scheduledCount;
     }
 
     @Transactional

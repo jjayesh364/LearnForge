@@ -10,6 +10,7 @@ import {
   Lock,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -76,6 +77,7 @@ interface ReviewChapterContentSectionsProps {
   onCreateMcqQuestion: (assessmentId: string, payload: SaveFullMcqQuestionRequest) => Promise<void>;
   onDeleteMcqQuestion: (questionId: string) => Promise<void>;
   onValidateCodingProblem: (problemId: string) => Promise<CodingValidationStatusResponse>;
+  onRefreshCodingValidation?: (problemId: string) => Promise<void>;
   onRepairApplied?: () => Promise<void>;
 }
 
@@ -724,6 +726,7 @@ export function ReviewChapterContentSections({
   onCreateMcqQuestion,
   onDeleteMcqQuestion,
   onValidateCodingProblem,
+  onRefreshCodingValidation,
   onRepairApplied,
 }: ReviewChapterContentSectionsProps) {
   const quiz: ReviewStudioAssessmentDto | undefined = chapter.assessments.find(
@@ -1144,6 +1147,17 @@ export function ReviewChapterContentSections({
                         ? 'Retry Validation'
                         : 'Validate with Java 21 Worker'}
                   </Button>
+                  {onRefreshCodingValidation && (cp.validationStatus === 'QUEUED' || cp.workerUnavailable) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={isBusy}
+                      onClick={() => void onRefreshCodingValidation(cp.id)}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Refresh Status
+                    </Button>
+                  ) : null}
                   {codingAssessment.reviewStatus !== 'APPROVED' ? (
                     <Button
                       size="sm"

@@ -723,6 +723,18 @@ export function AdminCourseReviewStudioPage() {
                   throw err;
                 }
               }}
+              onRefreshCodingValidation={async (problemId: string) => {
+                try {
+                  const res = await courseStudioService.getCodingProblemValidationStatus(problemId);
+                  setFeedback({
+                    variant: res.validationStatus === 'INVALID' || res.workerUnavailable ? 'error' : 'success',
+                    message: `Coding validation status: ${res.validationStatus}${res.lastValidationSummary ? ` — ${res.lastValidationSummary}` : ''}`,
+                  });
+                  await refreshWorkspace();
+                } catch (err) {
+                  handleError(err, 'Unable to refresh coding validation status.');
+                }
+              }}
               onRepairApplied={refreshWorkspace}
             />
 

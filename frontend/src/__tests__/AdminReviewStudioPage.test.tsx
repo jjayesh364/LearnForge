@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError } from '../api/client';
@@ -10,6 +10,7 @@ import type { ReviewStudioWorkspaceResponse } from '../types/api';
 vi.mock('../services/courseStudioService', () => ({
   courseStudioService: {
     getReviewStudioWorkspace: vi.fn(),
+    getCodingProblemValidationStatus: vi.fn(),
   },
 }));
 
@@ -161,6 +162,157 @@ describe('AdminCourseReviewStudioPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/taking longer than expected to respond/i)).toBeInTheDocument();
+    });
+  });
+
+  it('allows refreshing individual coding validation status when QUEUED', async () => {
+    const courseId = 'c1';
+    const versionId = 'v1';
+    const queuedWorkspace = {
+      course: {
+        id: courseId,
+        code: 'CSC2104',
+        title: 'Object Oriented Programming',
+        description: null,
+        ownerAdminUserId: 'admin-1',
+        creationSource: 'AI_GENERATED',
+        status: 'ACTIVE',
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+        versionCount: 1,
+        latestVersionNumber: 1,
+        latestVersionStatus: 'DRAFT',
+      },
+      version: {
+        id: versionId,
+        courseId,
+        versionNumber: 1,
+        title: 'OOP v1',
+        description: null,
+        creationSource: 'AI_GENERATED',
+        reviewStatus: 'PENDING_REVIEW',
+        status: 'DRAFT',
+        createdByUserId: 'admin-1',
+        publishedByAdminUserId: null,
+        publishedAt: null,
+        archivedByAdminUserId: null,
+        archivedAt: null,
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+      },
+      latestGenerationJob: null,
+      summary: {
+        chaptersTotal: 1,
+        chaptersReviewed: 0,
+        chaptersApproved: 0,
+        chaptersChangesRequired: 0,
+        lessonsTotal: 0,
+        lessonsApproved: 0,
+        materialsTotal: 0,
+        quizzesTotal: 0,
+        quizzesApproved: 0,
+        mcqQuestionsTotal: 0,
+        codingTotal: 1,
+        codingApproved: 0,
+        codingValidated: 0,
+      },
+      checklist: {
+        canPublish: false,
+        blockingReasons: ['Coding problem pending validation'],
+        warnings: [],
+        checks: [
+          { key: 'coding', label: 'All coding labs validated', satisfied: false, detail: '0 / 1' },
+        ],
+      },
+      chapters: [
+        {
+          id: 'ch-1',
+          courseVersionId: versionId,
+          lineageId: 'lin-1',
+          chapterOrder: 1,
+          title: 'OOP Basics',
+          summary: 'Summary',
+          learningObjectives: ['Obj 1'],
+          topicsCovered: ['Classes'],
+          estimatedLearningMinutes: 60,
+          reviewStatus: 'PENDING_REVIEW',
+          reviewNotes: null,
+          reviewedAt: null,
+          lessons: [],
+          assessments: [
+            {
+              id: 'assmt-1',
+              courseVersionId: versionId,
+              chapterId: 'ch-1',
+              assessmentType: 'CODING',
+              title: 'Lab 1',
+              instructionsMarkdown: 'Solve',
+              passingScorePercent: 70,
+              isRequired: true,
+              isActive: true,
+              reviewStatus: 'PENDING_REVIEW',
+              reviewNotes: null,
+              reviewedAt: null,
+              codingProblemId: 'prob-1',
+              codingProblem: {
+                id: 'prob-1',
+                chapterId: 'ch-1',
+                title: 'Lab 1',
+                promptMarkdown: 'Solve',
+                inputFormat: null,
+                outputFormat: null,
+                constraintsText: null,
+                difficulty: 'MEDIUM',
+                starterCode: 'class Main {}',
+                referenceSolutionCode: 'class Main {}',
+                passingScorePercent: 70,
+                timeLimitMs: 2000,
+                memoryLimitMb: 256,
+                validationStatus: 'QUEUED',
+                validationStage: 'STARTER_COMPILE',
+                lastValidationSummary: 'Queued',
+                lastValidatedAt: null,
+                publicTestCases: [],
+                hiddenTestCases: [],
+                latestValidationResults: [],
+                revisions: [],
+                createdAt: '2026-12-20T00:00:00Z',
+                updatedAt: '2026-12-20T00:00:00Z',
+                latestSubmissionStatus: 'QUEUED',
+                latestExecutionJobStatus: 'PENDING',
+                workerUnavailable: false,
+              },
+              questions: [],
+              createdAt: '2026-12-20T00:00:00Z',
+              updatedAt: '2026-12-20T00:00:00Z',
+            },
+          ],
+          warnings: [],
+          createdAt: '2026-12-20T00:00:00Z',
+          updatedAt: '2026-12-20T00:00:00Z',
+        },
+      ],
+    };
+
+    mockedStudioService.getReviewStudioWorkspace.mockResolvedValue(queuedWorkspace as never);
+    mockedStudioService.getCodingProblemValidationStatus.mockResolvedValue({
+      problemId: 'prob-1',
+      validationStatus: 'VALID',
+      validationStage: 'REFERENCE_SOLUTION',
+      lastValidationSummary: 'Passed',
+      lastValidatedAt: '2026-12-20T00:01:00Z',
+      latestSubmissionStatus: 'PASSED',
+      latestExecutionJobStatus: 'COMPLETED',
+      workerUnavailable: false,
+    } as never);
+
+    renderStudio();
+
+    const refreshBtn = await screen.findByRole('button', { name: /Refresh Status/i });
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(mockedStudioService.getCodingProblemValidationStatus).toHaveBeenCalledWith('prob-1');
     });
   });
 });
