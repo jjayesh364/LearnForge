@@ -8,7 +8,7 @@ const DISMISSED_VERSION_STORAGE_KEY = 'learnforge.updater.dismissedVersion';
 const LAST_CHECKED_STORAGE_KEY = 'learnforge.updater.lastCheckedAt';
 const INITIAL_CHECK_DELAY_MS = 3500;
 const PERIODIC_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
-export const FALLBACK_APP_VERSION = '1.2.0';
+export const FALLBACK_APP_VERSION = '1.2.1';
 
 export type UpdaterStatus =
   | 'idle'
