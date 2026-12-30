@@ -92,7 +92,7 @@ export function AdminHelpCenterPage() {
               items={[
                 { label: 'Course authoring', value: 'Course Studio → AI Generate → Review' },
                 { label: 'Cohort delivery', value: 'Offerings & Groups → Enrollments' },
-                { label: 'Java 21 validation', value: 'Isolated execution worker' },
+                { label: 'Java 21 validation', value: 'Automated code checking' },
                 { label: 'Security & access', value: 'Session + CSRF + Account Locks' },
               ]}
             />

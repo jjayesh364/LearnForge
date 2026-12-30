@@ -561,19 +561,22 @@ public class AdminReviewStudioService {
             UUID versionId,
             UUID adminUserId,
             String ipAddress) {
-        AiCourseStudioDtos.ReviewStudioWorkspaceResponse workspace = getReviewStudioWorkspace(versionId, adminUserId);
-        if (!"DRAFT".equals(workspace.version().status())) {
+        CourseStudioDtos.CourseVersionResponse version = courseRepository.findVersionById(versionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course version not found."));
+        if (!"DRAFT".equals(version.status())) {
             throw new InvalidOperationException("Only DRAFT course versions can be published.");
         }
-        if (!workspace.checklist().canPublish()) {
-            throw new InvalidOperationException(String.join(" ", workspace.checklist().blockingReasons()));
+        List<AiCourseStudioDtos.ReviewStudioChapterDto> chapters = aiStudioRepository.loadReviewChapters(versionId);
+        AiCourseStudioDtos.PublicationChecklistDto checklist = computePublicationChecklist(versionId, version, chapters);
+        if (!checklist.canPublish()) {
+            throw new InvalidOperationException(String.join(" ", checklist.blockingReasons()));
         }
         courseRepository.updateDraftVersion(
                 versionId,
-                workspace.version().title(),
-                workspace.version().description(),
+                version.title(),
+                version.description(),
                 "APPROVED");
-        return versionService.publishVersion(versionId, adminUserId, ipAddress);
+        return versionService.publishVersionWithReviewChapters(versionId, adminUserId, ipAddress, chapters);
     }
 
     private AiCourseStudioDtos.PublicationChecklistDto computePublicationChecklist(

@@ -611,7 +611,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     expect(screen.getByText(/Admin Reference Solution/i)).toBeInTheDocument();
 
     // Worker validation action triggers isolated execution-worker validation endpoint
-    await user.click(screen.getByRole('button', { name: /Validate with Java 21 Worker/i }));
+    await user.click(screen.getByRole('button', { name: /Check Java 21 Code/i }));
     await waitFor(() => {
       expect(mockedStudio.validateCodingProblemWithWorker).toHaveBeenCalledWith('cp-1');
     });
@@ -912,26 +912,29 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     expect(outputFormatEl.parentElement?.className).toContain('min-w-0');
 
     // Initial QUEUED state disables duplicate Validate button clicks
-    expect(screen.getByText('Worker: QUEUED')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Queued in Worker\.\.\./i })).toBeDisabled();
+    expect(screen.getByText('Code Check: QUEUED')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Queued for Check\.\.\./i })).toBeDisabled();
 
     // Poll interval or invalidation advances cleanly to RUNNING state
     await waitFor(
       () => {
-        expect(screen.getByText('Worker: RUNNING')).toBeInTheDocument();
+        expect(screen.getByText('Code Check: RUNNING')).toBeInTheDocument();
       },
       { timeout: 3500 },
     );
-    expect(screen.getByRole('button', { name: /Validation Running\.\.\./i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Checking Code\.\.\./i })).toBeDisabled();
 
-    // Worker unavailable transition stops infinite QUEUED spinner and exposes Retry Validation button
+    // Worker unavailable transition stops infinite QUEUED spinner and exposes Retry Code Check button
     await waitFor(
       () => {
-        expect(screen.getByText('Java 21 Worker Unavailable')).toBeInTheDocument();
+        expect(screen.getByText('Code checking is temporarily unavailable')).toBeInTheDocument();
+        expect(
+          screen.getByText('Code checking is taking longer than expected. Please retry in a moment.'),
+        ).toBeInTheDocument();
       },
       { timeout: 3500 },
     );
-    const retryBtn = screen.getByRole('button', { name: /Retry Validation/i });
+    const retryBtn = screen.getByRole('button', { name: /Retry Code Check/i });
     expect(retryBtn).toBeEnabled();
 
     mockedStudio.validateCodingProblemWithWorker.mockResolvedValueOnce({
@@ -975,7 +978,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
 
     await user.click(retryBtn);
     await waitFor(() => {
-      expect(screen.getByText('Worker: VALID')).toBeInTheDocument();
+      expect(screen.getByText('Code Check: VALID')).toBeInTheDocument();
     });
   }, 15000);
 
@@ -1463,7 +1466,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     });
 
     // Validation transitions to INVALID -> proposal automatically appears without page reload
-    await user.click(screen.getByRole('button', { name: /Validate with Java 21 Worker/i }));
+    await user.click(screen.getByRole('button', { name: /Check Java 21 Code/i }));
     await waitFor(() => {
       expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(2);
     });
@@ -1473,7 +1476,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     expect(screen.getAllByText(/BFS Distance: -1/).length).toBeGreaterThan(0);
 
     // Second validation trigger updates timestamp -> proposal transitions to REBASE_AVAILABLE
-    await user.click(screen.getByRole('button', { name: /Retry Validation/i }));
+    await user.click(screen.getByRole('button', { name: /Retry Code Check/i }));
     await waitFor(() => {
       expect(mockedStudio.getPendingCodingRepairProposal).toHaveBeenCalledTimes(3);
       expect(screen.getByText('REBASE_AVAILABLE')).toBeInTheDocument();
@@ -1481,7 +1484,7 @@ describe('Stage 3.4E AI-First Course Generation Wizard and Review Studio', () =>
     });
 
     // Identical state on subsequent validation/refresh does NOT trigger duplicate proposal fetch
-    await user.click(screen.getByRole('button', { name: /Retry Validation/i }));
+    await user.click(screen.getByRole('button', { name: /Retry Code Check/i }));
     await waitFor(() => {
       expect(mockedStudio.getReviewStudioWorkspace).toHaveBeenCalledTimes(4);
     });

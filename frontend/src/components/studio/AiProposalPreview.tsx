@@ -376,12 +376,12 @@ export function AiProposalPreview({
         ) : null}
 
         {coding.starterCode ? (
-          <div className="overflow-hidden rounded-control border border-charcoal bg-charcoal-editor text-cream">
+          <div className="overflow-hidden rounded-control border border-charcoal bg-charcoal-editor text-[#f5f5f4]">
             <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] font-mono">
               <span className="font-semibold text-mustard">Java 21 Starter Code</span>
               <span className="text-cream/70">UTF-8</span>
             </div>
-            <pre className="max-h-60 overflow-auto p-3 font-mono text-xs leading-relaxed text-cream">
+            <pre className="max-h-60 overflow-auto p-3 font-mono text-xs leading-relaxed text-[#f5f5f4]">
               <code>{coding.starterCode}</code>
             </pre>
           </div>

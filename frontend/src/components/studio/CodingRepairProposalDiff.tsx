@@ -278,7 +278,7 @@ export function CodingRepairProposalDiff({
                       Current
                     </p>
                     {field.code ? (
-                      <pre className="max-h-96 overflow-auto rounded border border-charcoal/20 bg-charcoal-editor p-2.5 font-mono text-[11px] leading-relaxed text-cream whitespace-pre">
+                      <pre className="max-h-96 overflow-auto rounded border border-charcoal/20 bg-charcoal-editor p-2.5 font-mono text-[11px] leading-relaxed text-[#f5f5f4] whitespace-pre">
                         <code>{field.before || '(empty)'}</code>
                       </pre>
                     ) : (
@@ -292,7 +292,7 @@ export function CodingRepairProposalDiff({
                       Proposed
                     </p>
                     {field.code ? (
-                      <pre className="max-h-96 overflow-auto rounded border border-lavender/40 bg-charcoal-editor p-2.5 font-mono text-[11px] leading-relaxed text-cream whitespace-pre">
+                      <pre className="max-h-96 overflow-auto rounded border border-lavender/40 bg-charcoal-editor p-2.5 font-mono text-[11px] leading-relaxed text-[#f5f5f4] whitespace-pre">
                         <code>{field.after || '(empty)'}</code>
                       </pre>
                     ) : (

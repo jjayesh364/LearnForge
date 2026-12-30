@@ -875,7 +875,7 @@ export function FacultyLandingPage() {
                   <CardHeader>
                     <div>
                       <CardTitle className="text-base">Coding Lab Submissions</CardTitle>
-                      <CardDescription>Java 21 sandbox execution summaries by student UUID.</CardDescription>
+                      <CardDescription>Java 21 coding assessment summaries by student UUID.</CardDescription>
                     </div>
                   </CardHeader>
                   <CardContent>

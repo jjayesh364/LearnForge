@@ -138,7 +138,7 @@ export function StudentCodingLabsPage() {
         <Card>
           <CardContent className="flex h-full flex-col justify-between gap-4">
             <div>
-              <StatusPill label="Java 21 Sandbox" tone="success" />
+              <StatusPill label="Java 21 Coding" tone="success" />
               <h2 className="mt-2 font-display text-xl font-bold text-[var(--ink)]">
                 {nextLab ? nextLab.title : 'No coding labs assigned yet'}
               </h2>

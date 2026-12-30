@@ -40,7 +40,7 @@ const STAGE_STEPS: Array<{ key: string; label: string }> = [
   { key: 'DESIGNING_CHAPTERS', label: 'Identifying units & designing chapter structure' },
   { key: 'GENERATING_LESSONS', label: 'Generating lessons, learning materials & MCQ quizzes' },
   { key: 'CREATING_ASSESSMENTS', label: 'Creating Java 21 coding assessments & test cases' },
-  { key: 'VALIDATING_WITH_WORKER', label: 'Queueing isolated Java 21 worker validation' },
+  { key: 'VALIDATING_WITH_WORKER', label: 'Starting automated Java 21 code checks' },
   { key: 'PREPARING_REVIEW_STUDIO', label: 'Preparing Course Review Studio' },
 ];
 

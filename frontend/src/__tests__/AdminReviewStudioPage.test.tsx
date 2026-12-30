@@ -14,6 +14,7 @@ vi.mock('../services/courseStudioService', () => ({
     saveChapterReview: vi.fn(),
     saveLessonReview: vi.fn(),
     saveAssessmentReview: vi.fn(),
+    publishReviewedCourse: vi.fn(),
   },
 }));
 
@@ -669,5 +670,131 @@ describe('AdminCourseReviewStudioPage', () => {
     });
     expect(screen.getAllByText('0/1').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Approve Lesson/i })).toBeInTheDocument();
+  });
+
+  it('reconciles publication status after a publish timeout when backend actually published', async () => {
+    const now = '2026-12-20T00:00:00Z';
+    const readyWorkspace: ReviewStudioWorkspaceResponse = {
+      course: {
+        id: 'c1',
+        code: 'CSC2104',
+        title: 'Object Oriented Programming',
+        description: 'OOP',
+        ownerAdminUserId: 'admin-1',
+        creationSource: 'AI_GENERATED',
+        status: 'ACTIVE',
+        createdAt: now,
+        updatedAt: now,
+        versionCount: 1,
+        latestVersionNumber: 1,
+        latestVersionStatus: 'DRAFT',
+      },
+      version: {
+        id: 'v1',
+        courseId: 'c1',
+        versionNumber: 1,
+        title: 'OOP v1',
+        description: 'OOP',
+        creationSource: 'AI_GENERATED',
+        reviewStatus: 'APPROVED',
+        status: 'DRAFT',
+        createdByUserId: 'admin-1',
+        publishedByAdminUserId: null,
+        publishedAt: null,
+        archivedByAdminUserId: null,
+        archivedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      latestGenerationJob: null,
+      summary: {
+        chaptersTotal: 1,
+        chaptersReviewed: 1,
+        chaptersApproved: 1,
+        chaptersChangesRequired: 0,
+        lessonsTotal: 1,
+        lessonsApproved: 1,
+        materialsTotal: 0,
+        quizzesTotal: 0,
+        quizzesApproved: 0,
+        mcqQuestionsTotal: 0,
+        codingTotal: 0,
+        codingApproved: 0,
+        codingValidated: 0,
+      },
+      checklist: {
+        canPublish: true,
+        blockingReasons: [],
+        warnings: [],
+        checks: [],
+      },
+      chapters: [
+        {
+          id: 'ch-1',
+          courseVersionId: 'v1',
+          lineageId: 'lin-1',
+          chapterOrder: 1,
+          title: 'OOP Basics',
+          summary: 'Summary',
+          learningObjectives: ['Obj 1'],
+          topicsCovered: ['Classes'],
+          estimatedLearningMinutes: 60,
+          reviewStatus: 'APPROVED',
+          reviewNotes: null,
+          reviewedAt: now,
+          lessons: [
+            {
+              id: 'l-1',
+              chapterId: 'ch-1',
+              lessonOrder: 1,
+              title: 'Lesson 1',
+              contentMarkdown: '## Body',
+              learningObjectives: ['Obj 1'],
+              reviewStatus: 'APPROVED',
+              reviewNotes: null,
+              reviewedAt: now,
+              materials: [],
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+          assessments: [],
+          warnings: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    };
+
+    mockedStudioService.getReviewStudioWorkspace
+      .mockResolvedValueOnce(readyWorkspace)
+      .mockResolvedValueOnce({
+        ...readyWorkspace,
+        version: {
+          ...readyWorkspace.version,
+          status: 'PUBLISHED',
+          publishedAt: now,
+        },
+      });
+    mockedStudioService.publishReviewedCourse.mockRejectedValueOnce(
+      new ApiClientError({
+        status: 0,
+        errorCode: 'REQUEST_TIMEOUT',
+        message: 'The LearnForge server is taking longer than expected to respond. Please try again.',
+      }),
+    );
+
+    renderStudio();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Publish Course/i }));
+    const publishButtons = await screen.findAllByRole('button', { name: /^Publish Course$/i });
+    fireEvent.click(publishButtons[publishButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Published immutable course version v1/i)).toBeInTheDocument();
+    });
+    expect(mockedStudioService.publishReviewedCourse).toHaveBeenCalledTimes(1);
+    expect(mockedStudioService.getReviewStudioWorkspace).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('PUBLISHED')).toBeInTheDocument();
   });
 });

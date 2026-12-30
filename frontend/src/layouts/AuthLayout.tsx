@@ -51,7 +51,7 @@ export function AuthLayout() {
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
               A unified platform connecting structured curriculum guides, faculty-reviewed
-              assessments, and isolated sandbox execution.
+              assessments, and automated Java 21 code checking.
             </p>
           </div>
 
@@ -90,10 +90,10 @@ export function AuthLayout() {
                   03
                 </span>
                 <h3 className="mt-3 font-display text-base font-bold leading-snug text-[var(--ink)]">
-                  Java 21 Sandbox
+                  Java 21 Coding
                 </h3>
                 <p className="mt-1 text-[11px] text-[var(--muted)]">
-                  Isolated execution workers with public &amp; hidden tests.
+                  Automated Java 21 compilation and test-case checking.
                 </p>
               </div>
             </article>

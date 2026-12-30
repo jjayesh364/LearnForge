@@ -134,7 +134,7 @@ function CodeBlock({ code }: { code: string }) {
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-cream">
+      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#f5f5f4]">
         <code>{code}</code>
       </pre>
     </div>

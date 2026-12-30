@@ -1036,6 +1036,33 @@ class ReviewStudioPerformanceAndBatchingTests {
 
         // Critical: none of the approval mutations ever called full-version loadReviewChapters
         verify(aiStudioRepo, never()).loadReviewChapters(any());
+
+        // Publish loads chapters once, validates full checklist, and passes preloaded chapters to versionService
+        CourseStudioDtos.QuestionResponse validMcq = new CourseStudioDtos.QuestionResponse(
+                UUID.randomUUID(), quizId, 1, "SINGLE_CHOICE", "Q1?", BigDecimal.TEN, "Exp", true, now, now,
+                List.of(
+                        new CourseStudioDtos.QuestionOptionResponse(UUID.randomUUID(), UUID.randomUUID(), 1, "A", true, true, now),
+                        new CourseStudioDtos.QuestionOptionResponse(UUID.randomUUID(), UUID.randomUUID(), 2, "B", false, true, now),
+                        new CourseStudioDtos.QuestionOptionResponse(UUID.randomUUID(), UUID.randomUUID(), 3, "C", false, true, now),
+                        new CourseStudioDtos.QuestionOptionResponse(UUID.randomUUID(), UUID.randomUUID(), 4, "D", false, true, now)));
+        AiCourseStudioDtos.ReviewStudioAssessmentDto publishableQuiz = new AiCourseStudioDtos.ReviewStudioAssessmentDto(
+                quizId, versionId, chapterId, "QUIZ", "Quiz 1", "Instructions",
+                70, true, true, "APPROVED", null, now, null, null, List.of(validMcq), now, now);
+        AiCourseStudioDtos.ReviewStudioChapterDto publishableChapter = new AiCourseStudioDtos.ReviewStudioChapterDto(
+                chapterId, versionId, chapterId, 1, "Chapter 1", "Summary",
+                List.of("Obj"), List.of("Topic"), 60, "APPROVED", null, now,
+                List.of(approvedLesson), List.of(publishableQuiz, codingRes), List.of(), now, now);
+        when(aiStudioRepo.loadReviewChapters(versionId)).thenReturn(List.of(publishableChapter));
+        when(versionService.publishVersionWithReviewChapters(eq(versionId), eq(adminId), eq("127.0.0.1"), any())).thenReturn(
+                new CourseStudioDtos.CourseVersionResponse(
+                        versionId, courseId, 1, "OOP v1", "Desc", "AI_GENERATED",
+                        "APPROVED", "PUBLISHED", adminId, adminId, now, null, null, now, now));
+        CourseStudioDtos.CourseVersionResponse published = service.publishReviewedCourse(versionId, adminId, "127.0.0.1");
+        assertThat(published.status()).isEqualTo("PUBLISHED");
+        verify(courseRepo).updateDraftVersion(versionId, "OOP v1", "Desc", "APPROVED");
+        verify(versionService).publishVersionWithReviewChapters(eq(versionId), eq(adminId), eq("127.0.0.1"), any());
+        verify(aiStudioRepo, times(1)).loadReviewChapters(versionId);
+
         service.shutdownValidationSyncExecutor();
     }
 

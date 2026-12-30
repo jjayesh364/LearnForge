@@ -26,6 +26,7 @@ import { ErrorState, LoadingState } from '../components/ui/LoadingState';
 import { MetricCard } from '../components/ui/MetricCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusPill } from '../components/ui/StatusPill';
+import { formatFriendlyValidationSummary } from '../lib/safeContent';
 import { courseStudioService } from '../services/courseStudioService';
 import type {
   CourseVersionResponse,
@@ -252,7 +253,7 @@ function recomputePublicationChecklist(
     blockers.push(`${unapprovedCoding} coding assessment(s) still require Admin approval.`);
   }
   if (unvalidatedCoding > 0) {
-    blockers.push(`${unvalidatedCoding} coding assessment(s) must pass isolated Java 21 execution-worker validation.`);
+    blockers.push(`${unvalidatedCoding} coding assessment(s) must pass automated Java 21 code checking.`);
   }
 
   for (const prevReason of prevChecklist?.blockingReasons ?? []) {
@@ -298,12 +299,12 @@ function recomputePublicationChecklist(
     },
     {
       key: 'coding_worker_validated',
-      label: 'All Java 21 Coding Labs Validated by Worker & Approved',
+      label: 'All Java 21 Coding Labs Checked & Approved',
       satisfied: hasChapters && missingCoding === 0 && unapprovedCoding === 0 && unvalidatedCoding === 0,
       detail:
         missingCoding === 0 && unapprovedCoding === 0 && unvalidatedCoding === 0
           ? 'All coding labs compiled and passed public + hidden test cases'
-          : `${unvalidatedCoding} unvalidated, ${unapprovedCoding} awaiting approval`,
+          : `${unvalidatedCoding} unchecked, ${unapprovedCoding} awaiting approval`,
     },
   ];
 
@@ -665,8 +666,27 @@ export function AdminCourseReviewStudioPage() {
       await refreshWorkspace();
       await queryClient.invalidateQueries({ queryKey: ['admin', 'courses'] });
     },
-    onError: (err) => {
+    onError: async (err) => {
       setConfirmPublishOpen(false);
+      if (
+        err instanceof ApiClientError &&
+        (err.errorCode === 'REQUEST_TIMEOUT' || err.errorCode === 'NETWORK_ERROR')
+      ) {
+        try {
+          const reconciled = await courseStudioService.getReviewStudioWorkspace(versionId);
+          queryClient.setQueryData(['admin', 'review-studio', versionId], reconciled);
+          if (reconciled.version.status === 'PUBLISHED') {
+            setFeedback({
+              variant: 'success',
+              message: `Published immutable course version v${reconciled.version.versionNumber}. Faculty can now deliver this course.`,
+            });
+            await queryClient.invalidateQueries({ queryKey: ['admin', 'courses'] });
+            return;
+          }
+        } catch {
+          // Fall through to standard error handling if reconciliation check fails
+        }
+      }
       handleError(err, 'Unable to publish course version.');
     },
   });
@@ -800,7 +820,7 @@ export function AdminCourseReviewStudioPage() {
     <div className="space-y-6">
       <PageHeader
         title={`Course Review Studio — ${course.title}`}
-        description={`Review, refine, validate with Java 21 execution worker, and approve every chapter before publishing ${course.code} v${version.versionNumber}.`}
+        description={`Review, refine, check Java 21 coding labs, and approve every chapter before publishing ${course.code} v${version.versionNumber}.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -856,7 +876,7 @@ export function AdminCourseReviewStudioPage() {
             hint={`Quizzes approved: ${summary.quizzesApproved}/${summary.quizzesTotal}`}
           />
           <MetricCard
-            label="Worker Validated"
+            label="Code Checked"
             value={`${summary.codingValidated}/${summary.codingTotal}`}
             hint={`Coding approved: ${summary.codingApproved}/${summary.codingTotal}`}
           />
@@ -1170,12 +1190,12 @@ export function AdminCourseReviewStudioPage() {
                   const res = await courseStudioService.validateCodingProblemWithWorker(problemId);
                   setFeedback({
                     variant: res.validationStatus === 'INVALID' || res.workerUnavailable ? 'error' : 'success',
-                    message: `Java 21 worker validation ${res.validationStatus}: ${res.lastValidationSummary ?? ''}`,
+                    message: `Java 21 code check ${res.validationStatus}: ${formatFriendlyValidationSummary(res.lastValidationSummary)}`,
                   });
                   await refreshWorkspace();
                   return res;
                 } catch (err) {
-                  handleError(err, 'Unable to run coding worker validation.');
+                  handleError(err, 'Unable to run Java 21 code check.');
                   throw err;
                 }
               }}

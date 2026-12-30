@@ -126,7 +126,7 @@ export function AdminAiStudioOverviewPage() {
                 { label: '1 · Source extraction', value: 'PPTX, DOCX & PDF' },
                 { label: '2 · Course blueprint', value: 'Chapter structure & objectives' },
                 { label: '3 · Chapter generation', value: 'Lessons, MCQs & Java 21 labs' },
-                { label: '4 · Coding validation', value: 'Isolated Java 21 worker' },
+                { label: '4 · Coding validation', value: 'Automated Java 21 code checking' },
                 { label: '5 · Review & publish', value: 'Admin approval checklist' },
               ]}
             />

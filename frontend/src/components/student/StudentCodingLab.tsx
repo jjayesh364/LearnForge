@@ -422,7 +422,7 @@ export function StudentCodingLab({
                   <div className="flex overflow-hidden rounded-control border border-charcoal bg-charcoal-editor">
                     <div
                       aria-hidden="true"
-                      className="select-none border-r border-charcoal-muted/30 bg-charcoal-editor px-2.5 py-3.5 text-right font-mono text-xs leading-relaxed text-sand-strong/60"
+                      className="select-none border-r border-charcoal-muted/30 bg-charcoal-editor px-2.5 py-3.5 text-right font-mono text-xs leading-relaxed text-[#9ca3af]"
                     >
                       {Array.from({ length: lineCount }, (_, idx) => (
                         <div key={idx + 1}>{idx + 1}</div>
@@ -436,7 +436,7 @@ export function StudentCodingLab({
                       readOnly={!canSubmit}
                       rows={20}
                       spellCheck={false}
-                      className="min-h-[420px] w-full resize-y bg-charcoal-editor p-3.5 font-mono text-xs leading-relaxed text-cream focus:outline-none"
+                      className="min-h-[420px] w-full resize-y bg-charcoal-editor p-3.5 font-mono text-xs leading-relaxed text-[#f5f5f4] caret-[#f5f5f4] selection:bg-[#49466e] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -566,7 +566,7 @@ export function StudentCodingLab({
                         <p className="mb-1 font-mono text-[10px] font-semibold uppercase text-[var(--muted)]">
                           Standard Output
                         </p>
-                        <pre className="max-h-60 overflow-auto rounded-[8px] border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                        <pre className="max-h-60 overflow-auto rounded-[8px] border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-[#f5f5f4]">
                           {runResult.stdout}
                         </pre>
                       </div>
@@ -684,7 +684,7 @@ export function StudentCodingLab({
                       <Terminal className="h-4 w-4" aria-hidden="true" />
                       <span>Compiler Feedback</span>
                     </h3>
-                    <pre className="mt-1.5 overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                    <pre className="mt-1.5 overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-[#f5f5f4]">
                       {activeSubmission.compilerOutput}
                     </pre>
                   </div>
@@ -745,7 +745,7 @@ export function StudentCodingLab({
                   <summary className="cursor-pointer font-display text-xs font-bold text-charcoal">
                     View Your Submitted Code
                   </summary>
-                  <pre className="mt-2 overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                  <pre className="mt-2 overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-[#f5f5f4]">
                     {activeSubmission.sourceCode}
                   </pre>
                 </details>

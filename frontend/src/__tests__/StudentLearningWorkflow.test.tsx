@@ -884,6 +884,17 @@ describe('Student Learning Dashboard & Course Workspace (Stage 3.3B-3C)', () => 
 
     const editor = await screen.findByLabelText(/Source Editor \(Main\.java\)/i);
     expect((editor as HTMLTextAreaElement).value).toContain('System.out.println("starter");');
+    // Explicit light-on-dark editor contrast classes (prevents invisible var(--paper) text in dark mode)
+    expect(editor.className).toContain('bg-charcoal-editor');
+    expect(editor.className).toContain('text-[#f5f5f4]');
+    expect(editor.className).not.toContain('text-cream');
+
+    // Switching dark/light theme on <html> never clears or resets edited user code
+    document.documentElement.setAttribute('data-theme', 'dark');
+    fireEvent.change(editor, { target: { value: 'public class Main { /* dark edit */ }' } });
+    document.documentElement.setAttribute('data-theme', 'light');
+    expect((editor as HTMLTextAreaElement).value).toBe('public class Main { /* dark edit */ }');
+    document.documentElement.removeAttribute('data-theme');
 
     // Problem statement renders once without duplicate instructions or technical jargon
     expect(screen.getAllByText('Read integers from stdin and print preorder.')).toHaveLength(1);

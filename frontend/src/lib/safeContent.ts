@@ -79,6 +79,20 @@ export function formatStudentCodingStatus(status: string | null | undefined, pas
   return 'Submitted';
 }
 
+export function formatFriendlyValidationSummary(summary: string | null | undefined): string {
+  if (!summary) return '';
+  if (/waited\s+\d+s?\s+in\s+queue\s+without\s+being\s+claimed/i.test(summary)) {
+    return 'Code checking is taking longer than expected. Please retry in a moment.';
+  }
+  if (/execution\s+worker\s+unavailable|worker\s+lease\s+expired/i.test(summary)) {
+    return 'Code checking is temporarily unavailable. Please try again shortly.';
+  }
+  return summary
+    .replace(/isolated\s+Java\s+21\s+(?:Docker\s+)?(?:execution\s+)?worker/gi, 'automated Java 21 code checker')
+    .replace(/Java\s+21\s+execution\s+worker/gi, 'automated Java 21 code checker')
+    .replace(/Java\s+21\s+worker/gi, 'Java 21 code checker');
+}
+
 export function formatStudentUnlockMessage(unlocked: boolean, reasonCode?: string | null): string {
   if (unlocked) {
     return 'This chapter is now unlocked and ready for you to start.';

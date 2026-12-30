@@ -325,7 +325,7 @@ export function AdminCourseStudioPage() {
                     </h3>
                     <p className="mt-0.5 text-xs text-charcoal-muted">
                       Upload your university syllabus and optional lecture slides/PDFs. AI creates chapters,
-                      lessons, learning materials, 4-option MCQs, and worker-validated Java 21 coding labs.
+                      lessons, learning materials, 4-option MCQs, and checked Java 21 coding labs.
                     </p>
                   </div>
                   <Link

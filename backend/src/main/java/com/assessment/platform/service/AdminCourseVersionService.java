@@ -134,6 +134,15 @@ public class AdminCourseVersionService {
             UUID versionId,
             UUID adminUserId,
             String ipAddress) {
+        return publishVersionWithReviewChapters(versionId, adminUserId, ipAddress, null);
+    }
+
+    @Transactional
+    public CourseStudioDtos.CourseVersionResponse publishVersionWithReviewChapters(
+            UUID versionId,
+            UUID adminUserId,
+            String ipAddress,
+            List<AiCourseStudioDtos.ReviewStudioChapterDto> preloadedReviewChapters) {
         CourseStudioDtos.CourseVersionResponse existing = getVersion(versionId);
         StudioValidationSupport.requireDraftVersion(existing);
         if ("PENDING_REVIEW".equals(existing.reviewStatus()) || "REJECTED".equals(existing.reviewStatus())) {
@@ -151,12 +160,14 @@ public class AdminCourseVersionService {
                     "All AI-generated and Faculty-staged proposals must be finally resolved by an Admin before publication.");
         }
 
-        List<CourseStudioDtos.ChapterResponse> chapters = curriculumRepository.listChapters(versionId);
-        if (chapters.isEmpty()) {
-            throw new InvalidOperationException("Course version requires at least one chapter before publishing.");
-        }
-        if (aiStudioRepository != null) {
-            for (AiCourseStudioDtos.ReviewStudioChapterDto rch : aiStudioRepository.loadReviewChapters(versionId)) {
+        if (aiStudioRepository != null || preloadedReviewChapters != null) {
+            List<AiCourseStudioDtos.ReviewStudioChapterDto> reviewChapters = preloadedReviewChapters != null
+                    ? preloadedReviewChapters
+                    : aiStudioRepository.loadReviewChapters(versionId);
+            if (reviewChapters.isEmpty()) {
+                throw new InvalidOperationException("Course version requires at least one chapter before publishing.");
+            }
+            for (AiCourseStudioDtos.ReviewStudioChapterDto rch : reviewChapters) {
                 if (!"APPROVED".equals(rch.reviewStatus())) {
                     throw new InvalidOperationException(
                             "Chapter " + rch.chapterOrder() + " must be APPROVED before publishing.");
@@ -165,44 +176,72 @@ public class AdminCourseVersionService {
                     throw new InvalidOperationException(
                             "All lessons in Chapter " + rch.chapterOrder() + " must be APPROVED before publishing.");
                 }
+                List<AiCourseStudioDtos.ReviewStudioAssessmentDto> requiredQuizzes = rch.assessments().stream()
+                        .filter(a -> "QUIZ".equals(a.assessmentType()) && a.isRequired() && a.isActive())
+                        .toList();
+                List<AiCourseStudioDtos.ReviewStudioAssessmentDto> requiredCoding = rch.assessments().stream()
+                        .filter(a -> "CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive())
+                        .toList();
+                if (requiredQuizzes.isEmpty() || requiredCoding.isEmpty()) {
+                    throw new InvalidOperationException(
+                            "Chapter " + rch.chapterOrder() + " requires both an active required QUIZ and CODING assessment.");
+                }
                 for (AiCourseStudioDtos.ReviewStudioAssessmentDto a : rch.assessments()) {
                     if (a.isRequired() && a.isActive() && !"APPROVED".equals(a.reviewStatus())) {
                         throw new InvalidOperationException(
                                 "All required assessments in Chapter " + rch.chapterOrder() + " must be APPROVED before publishing.");
                     }
-                    if ("CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive() && a.codingProblem() != null) {
+                    if ("QUIZ".equals(a.assessmentType()) && a.isRequired() && a.isActive()) {
+                        boolean hasValidQuestion = a.questions().stream()
+                                .anyMatch(q -> q.isActive() && q.options().stream().anyMatch(o -> o.isActive() && o.isCorrect()));
+                        if (!hasValidQuestion) {
+                            throw new InvalidOperationException(
+                                    "Required quiz in chapter " + rch.chapterOrder() + " lacks an active question with a correct option.");
+                        }
+                    }
+                    if ("CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive()) {
+                        AiCourseStudioDtos.ReviewStudioCodingProblemDto cp = a.codingProblem();
+                        if (cp == null || (cp.publicTestCases().isEmpty() && cp.hiddenTestCases().isEmpty())) {
+                            throw new InvalidOperationException(
+                                    "Required coding assessment in chapter " + rch.chapterOrder() + " lacks test cases.");
+                        }
                         boolean stale = repairRepository != null
-                                && "VALID".equals(a.codingProblem().validationStatus())
-                                && !repairRepository.isLatestValidationCurrent(a.codingProblem().id());
-                        new CodingAssessmentQualityService().assertCanApproveOrPublish(a.codingProblem(), stale);
+                                && "VALID".equals(cp.validationStatus())
+                                && !repairRepository.isLatestValidationCurrent(cp.id());
+                        new CodingAssessmentQualityService().assertCanApproveOrPublish(cp, stale);
                     }
                 }
             }
-        }
-        for (CourseStudioDtos.ChapterResponse chapter : chapters) {
-            List<CourseStudioDtos.AssessmentResponse> assessments = assessmentRepository.listAssessmentsByChapter(chapter.id());
-            List<CourseStudioDtos.AssessmentResponse> requiredQuizzes = assessments.stream()
-                    .filter(a -> "QUIZ".equals(a.assessmentType()) && a.isRequired() && a.isActive())
-                    .toList();
-            List<CourseStudioDtos.AssessmentResponse> requiredCoding = assessments.stream()
-                    .filter(a -> "CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive())
-                    .toList();
-            if (requiredQuizzes.isEmpty() || requiredCoding.isEmpty()) {
-                throw new InvalidOperationException(
-                        "Chapter " + chapter.chapterOrder() + " requires both an active required QUIZ and CODING assessment.");
+        } else {
+            List<CourseStudioDtos.ChapterResponse> chapters = curriculumRepository.listChapters(versionId);
+            if (chapters.isEmpty()) {
+                throw new InvalidOperationException("Course version requires at least one chapter before publishing.");
             }
-            for (CourseStudioDtos.AssessmentResponse quiz : requiredQuizzes) {
-                boolean hasValidQuestion = quiz.questions().stream()
-                        .anyMatch(q -> q.isActive() && q.options().stream().anyMatch(o -> o.isActive() && o.isCorrect()));
-                if (!hasValidQuestion) {
+            for (CourseStudioDtos.ChapterResponse chapter : chapters) {
+                List<CourseStudioDtos.AssessmentResponse> assessments = assessmentRepository.listAssessmentsByChapter(chapter.id());
+                List<CourseStudioDtos.AssessmentResponse> requiredQuizzes = assessments.stream()
+                        .filter(a -> "QUIZ".equals(a.assessmentType()) && a.isRequired() && a.isActive())
+                        .toList();
+                List<CourseStudioDtos.AssessmentResponse> requiredCoding = assessments.stream()
+                        .filter(a -> "CODING".equals(a.assessmentType()) && a.isRequired() && a.isActive())
+                        .toList();
+                if (requiredQuizzes.isEmpty() || requiredCoding.isEmpty()) {
                     throw new InvalidOperationException(
-                            "Required quiz in chapter " + chapter.chapterOrder() + " lacks an active question with a correct option.");
+                            "Chapter " + chapter.chapterOrder() + " requires both an active required QUIZ and CODING assessment.");
                 }
-            }
-            for (CourseStudioDtos.AssessmentResponse coding : requiredCoding) {
-                if (coding.codingProblem() == null || coding.codingProblem().testCases().isEmpty()) {
-                    throw new InvalidOperationException(
-                            "Required coding assessment in chapter " + chapter.chapterOrder() + " lacks test cases.");
+                for (CourseStudioDtos.AssessmentResponse quiz : requiredQuizzes) {
+                    boolean hasValidQuestion = quiz.questions().stream()
+                            .anyMatch(q -> q.isActive() && q.options().stream().anyMatch(o -> o.isActive() && o.isCorrect()));
+                    if (!hasValidQuestion) {
+                        throw new InvalidOperationException(
+                                "Required quiz in chapter " + chapter.chapterOrder() + " lacks an active question with a correct option.");
+                    }
+                }
+                for (CourseStudioDtos.AssessmentResponse coding : requiredCoding) {
+                    if (coding.codingProblem() == null || coding.codingProblem().testCases().isEmpty()) {
+                        throw new InvalidOperationException(
+                                "Required coding assessment in chapter " + chapter.chapterOrder() + " lacks test cases.");
+                    }
                 }
             }
         }

@@ -766,6 +766,7 @@ export const courseStudioService = {
   async publishReviewedCourse(versionId: string): Promise<CourseVersionResponse> {
     return apiRequest<CourseVersionResponse>(`/api/v1/admin/versions/${versionId}/review-publish`, {
       method: 'POST',
+      timeoutMs: 45_000,
     });
   },
 };

@@ -17,6 +17,7 @@ import {
 import { AlertBanner } from '../AlertBanner';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CodingRepairProposalDiff } from './CodingRepairProposalDiff';
+import { formatFriendlyValidationSummary } from '../../lib/safeContent';
 import { SafeMarkdown } from '../student/SafeMarkdown';
 import { formatCodingProse } from '../../utils/codingTextFormatter';
 import { Button } from '../ui/Button';
@@ -1073,8 +1074,8 @@ export function ReviewChapterContentSections({
             <div>
               <CardTitle>Section 4 — Java 21 Coding Assessment Review</CardTitle>
               <CardDescription>
-                Inspect problem specifications, starter code, public/hidden test cases, and validate via isolated
-                Java 21 Docker execution worker.
+                Inspect problem specifications, starter code, public/hidden test cases, and verify compilation and test
+                cases via secure code checking.
               </CardDescription>
             </div>
             {codingAssessment && cp ? (
@@ -1083,8 +1084,8 @@ export function ReviewChapterContentSections({
                   label={
                     cp.validationStatus === 'QUEUED' &&
                     (cp.latestSubmissionStatus === 'COMPILING' || cp.latestSubmissionStatus === 'RUNNING')
-                      ? 'Worker: RUNNING'
-                      : `Worker: ${cp.validationStatus}`
+                      ? 'Code Check: RUNNING'
+                      : `Code Check: ${cp.validationStatus}`
                   }
                   tone={
                     cp.validationStatus === 'QUEUED' &&
@@ -1141,11 +1142,11 @@ export function ReviewChapterContentSections({
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     {cp.validationStatus === 'QUEUED' && !cp.workerUnavailable
                       ? cp.latestSubmissionStatus === 'COMPILING' || cp.latestSubmissionStatus === 'RUNNING'
-                        ? 'Validation Running...'
-                        : 'Queued in Worker...'
+                        ? 'Checking Code...'
+                        : 'Queued for Check...'
                       : cp.validationStatus === 'INVALID' || cp.workerUnavailable
-                        ? 'Retry Validation'
-                        : 'Validate with Java 21 Worker'}
+                        ? 'Retry Code Check'
+                        : 'Check Java 21 Code'}
                   </Button>
                   {onRefreshCodingValidation && (cp.validationStatus === 'QUEUED' || cp.workerUnavailable) ? (
                     <Button
@@ -1345,20 +1346,20 @@ export function ReviewChapterContentSections({
                   }
                   title={
                     cp.workerUnavailable
-                      ? 'Java 21 Worker Unavailable'
+                      ? 'Code checking is temporarily unavailable'
                       : cp.validationStatus === 'QUEUED' &&
                           (cp.latestSubmissionStatus === 'COMPILING' || cp.latestSubmissionStatus === 'RUNNING')
-                        ? `Java 21 Worker Status: RUNNING (${cp.latestSubmissionStatus})`
-                        : `Java 21 Worker Status: ${cp.validationStatus}`
+                        ? `Code Check Status: RUNNING (${cp.latestSubmissionStatus})`
+                        : `Code Check Status: ${cp.validationStatus}`
                   }
-                  message={cp.lastValidationSummary}
+                  message={formatFriendlyValidationSummary(cp.lastValidationSummary)}
                 />
               ) : null}
 
               {cp.latestValidationResults.length > 0 ? (
                 <div className="rounded-card border border-sand-line bg-cream p-3 text-xs">
                   <p className="font-mono text-[11px] font-bold uppercase text-charcoal-muted">
-                    Latest Worker Case Results
+                    Latest Code Check Case Results
                   </p>
                   <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
                     {cp.latestValidationResults.map((res) => (
@@ -1513,19 +1514,19 @@ export function ReviewChapterContentSections({
                         rows={14}
                         value={cpStarter}
                         onChange={(e) => setCpStarter(e.target.value)}
-                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-cream"
+                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-[#f5f5f4] caret-[#f5f5f4]"
                       />
                     </div>
                     <div className="min-w-0">
                       <label htmlFor={`cp-ref-${cp.id}`} className="block text-xs font-semibold text-charcoal">
-                        Admin Reference Solution (Used Only for Worker Validation)
+                        Admin Reference Solution (Used Only for Automated Checking)
                       </label>
                       <textarea
                         id={`cp-ref-${cp.id}`}
                         rows={14}
                         value={cpRefSolution}
                         onChange={(e) => setCpRefSolution(e.target.value)}
-                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-cream"
+                        className="mt-1 min-h-[280px] w-full rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs leading-relaxed text-[#f5f5f4] caret-[#f5f5f4]"
                       />
                     </div>
                   </div>
@@ -1824,7 +1825,7 @@ export function ReviewChapterContentSections({
                     <p className="mb-1 font-mono text-[11px] font-bold uppercase text-charcoal-muted">
                       Starter Code (Main.java)
                     </p>
-                    <pre className="overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                    <pre className="overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-[#f5f5f4]">
                       <code>{cp.starterCode}</code>
                     </pre>
                   </div>
@@ -1882,7 +1883,7 @@ export function ReviewChapterContentSections({
                             <p className="mb-1 font-mono text-[11px] font-bold uppercase text-charcoal-muted">
                               Admin Reference Solution (Never exposed to Faculty or Students)
                             </p>
-                            <pre className="overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-cream">
+                            <pre className="overflow-x-auto rounded-control border border-charcoal bg-charcoal-editor p-3 font-mono text-xs text-[#f5f5f4]">
                               <code>{cp.referenceSolutionCode || 'No reference solution saved yet.'}</code>
                             </pre>
                           </div>
