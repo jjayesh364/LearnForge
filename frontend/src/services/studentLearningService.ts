@@ -2,8 +2,10 @@ import { apiRequest } from '../api/client';
 import type {
   CancelCodingSubmissionResponse,
   CodingAssessmentSubmissionsResponse,
+  RunCodingRequest,
   StudentChapterDetailResponse,
   StudentChapterUnlockResponse,
+  StudentCodingRunResponse,
   StudentCodingSubmissionDetailResponse,
   StudentOfferingSummaryResponse,
   StudentQuizAttemptResultResponse,
@@ -57,6 +59,21 @@ export const studentLearningService = {
   ): Promise<StudentQuizAttemptResultResponse> {
     return apiRequest<StudentQuizAttemptResultResponse>(
       `/api/v1/student/offerings/${offeringId}/quizzes/${assessmentId}/attempts/${attemptId}`,
+    );
+  },
+
+  async runCodingPreview(
+    offeringId: string,
+    assessmentId: string,
+    payload: RunCodingRequest,
+  ): Promise<StudentCodingRunResponse> {
+    return apiRequest<StudentCodingRunResponse>(
+      `/api/v1/student/offerings/${offeringId}/coding/${assessmentId}/run`,
+      {
+        method: 'POST',
+        body: payload,
+        timeoutMs: 45_000,
+      },
     );
   },
 

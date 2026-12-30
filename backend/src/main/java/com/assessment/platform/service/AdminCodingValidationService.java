@@ -4,12 +4,16 @@ import com.assessment.platform.ai.AiProposalValidator;
 import com.assessment.platform.audit.AuditAction;
 import com.assessment.platform.audit.AuditService;
 import com.assessment.platform.dto.AiCourseStudioDtos;
+import com.assessment.platform.execution.CodeExecutionException;
+import com.assessment.platform.execution.CodeExecutionModels;
+import com.assessment.platform.execution.CodeExecutionProvider;
 import com.assessment.platform.exception.InvalidOperationException;
 import com.assessment.platform.exception.ResourceNotFoundException;
 import com.assessment.platform.repository.AiCourseStudioJdbcRepository;
 import com.assessment.platform.repository.CodingAssessmentRepairJdbcRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,6 +43,7 @@ public class AdminCodingValidationService {
     private final int staleLeaseGraceSeconds;
     private final CodingAssessmentRepairJdbcRepository repairRepository;
     private CodingAssessmentRepairService repairService;
+    private CodeExecutionProvider codeExecutionProvider;
 
     public AdminCodingValidationService(
             AiCourseStudioJdbcRepository repository,
@@ -71,6 +76,11 @@ public class AdminCodingValidationService {
         this.repairService = repairService;
     }
 
+    @Autowired(required = false)
+    public void setCodeExecutionProvider(CodeExecutionProvider codeExecutionProvider) {
+        this.codeExecutionProvider = codeExecutionProvider;
+    }
+
     @Transactional
     public AiCourseStudioDtos.CodingValidationStatusResponse enqueueValidation(
             UUID problemId,
@@ -86,6 +96,10 @@ public class AdminCodingValidationService {
         if (configError != null) {
             repository.updateCodingProblemValidationOutcome(problemId, "INVALID", configError);
             return buildStatusResponse(problemId);
+        }
+
+        if (codeExecutionProvider != null && codeExecutionProvider.isEnabled()) {
+            return validateWithOnlineCompiler(problemId, adminUserId, ipAddress, snap);
         }
 
         if (repository.findInflightAdminValidationSubmission(problemId).isPresent()) {
@@ -333,6 +347,70 @@ public class AdminCodingValidationService {
 
     private static Instant nowOrCreated(AiCourseStudioJdbcRepository.ValidationJobSnapshot job) {
         return job.dbNow() != null ? job.dbNow() : Instant.now();
+    }
+
+    private AiCourseStudioDtos.CodingValidationStatusResponse validateWithOnlineCompiler(
+            UUID problemId,
+            UUID adminUserId,
+            String ipAddress,
+            AiCourseStudioJdbcRepository.ValidationProblemSnapshot snap) {
+        int timeLimit = 10;
+        try {
+            CodeExecutionModels.CodeRunResult starterRun = codeExecutionProvider.runSync(
+                    new CodeExecutionModels.CodeRunRequest(snap.starterCode(), "", timeLimit));
+            if ("COMPILATION_ERROR".equals(starterRun.status())) {
+                String reason = "Starter code failed Java 25 compilation"
+                        + (starterRun.stderr() != null && !starterRun.stderr().isBlank()
+                                ? ": " + truncate(starterRun.stderr(), 400)
+                                : ".");
+                repository.updateCodingProblemValidationOutcome(problemId, "INVALID", reason);
+                return buildStatusResponse(problemId);
+            }
+
+            List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> allCases = repository.listCodingTestCases(problemId);
+            List<CodeExecutionModels.TestCaseInput> inputs = new ArrayList<>(allCases.size());
+            for (AiCourseStudioDtos.ReviewStudioCodingCaseDto tc : allCases) {
+                inputs.add(new CodeExecutionModels.TestCaseInput(
+                        (tc.isPublic() ? "Public Case " : "Hidden Case ") + tc.caseOrder(),
+                        tc.inputData(),
+                        tc.expectedOutput(),
+                        !tc.isPublic()));
+            }
+            CodeExecutionModels.TestSuiteRunResult refResult = codeExecutionProvider.runTests(
+                    new CodeExecutionModels.TestSuiteRunRequest(snap.referenceSolutionCode(), inputs, timeLimit));
+            boolean allPassed = !"COMPILATION_ERROR".equals(refResult.status())
+                    && !refResult.verdicts().isEmpty()
+                    && refResult.verdicts().stream().allMatch(CodeExecutionModels.TestCaseVerdict::passed);
+            if (allPassed) {
+                repository.updateCodingProblemValidationOutcome(
+                        problemId,
+                        "VALID",
+                        "Starter compiled cleanly and reference solution passed " + refResult.verdicts().size()
+                                + "/" + refResult.verdicts().size() + " public and hidden test cases (Java 25).");
+            } else {
+                long passedCnt = refResult.verdicts().stream().filter(CodeExecutionModels.TestCaseVerdict::passed).count();
+                String reason = "COMPILATION_ERROR".equals(refResult.status())
+                        ? "Reference solution failed Java 25 compilation"
+                                + (refResult.compilerOutput() != null && !refResult.compilerOutput().isBlank()
+                                        ? ": " + truncate(refResult.compilerOutput(), 400)
+                                        : ".")
+                        : "Reference solution passed " + passedCnt + "/" + allCases.size() + " test cases.";
+                repository.updateCodingProblemValidationOutcome(problemId, "INVALID", reason);
+            }
+            auditService.recordEvent(
+                    adminUserId,
+                    AuditAction.CODING_VALIDATION_QUEUED,
+                    "CODING_PROBLEM",
+                    problemId.toString(),
+                    Map.of("provider", "onlinecompiler", "status", allPassed ? "VALID" : "INVALID"),
+                    ipAddress);
+        } catch (CodeExecutionException ex) {
+            repository.updateCodingProblemValidationOutcome(
+                    problemId,
+                    "INVALID",
+                    "Java 25 execution provider unavailable: " + ex.getMessage());
+        }
+        return buildStatusResponse(problemId);
     }
 
     public void tryAutoEnqueue(UUID problemId, UUID adminUserId) {

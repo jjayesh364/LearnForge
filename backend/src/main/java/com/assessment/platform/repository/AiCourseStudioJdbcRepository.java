@@ -1591,6 +1591,25 @@ public class AiCourseStudioJdbcRepository {
         return rows.stream().findFirst();
     }
 
+    public List<AiCourseStudioDtos.ReviewStudioCodingCaseDto> listCodingTestCases(UUID problemId) {
+        return jdbcTemplate.query("""
+                SELECT id, problem_id, case_order, is_public, input_data, expected_output, weight, created_at
+                FROM public.coding_test_cases
+                WHERE problem_id = ?
+                ORDER BY case_order ASC
+                """,
+                (rs, i) -> new AiCourseStudioDtos.ReviewStudioCodingCaseDto(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        JdbcRowMappers.getUuid(rs, "problem_id"),
+                        rs.getInt("case_order"),
+                        rs.getBoolean("is_public"),
+                        rs.getString("input_data"),
+                        rs.getString("expected_output"),
+                        rs.getInt("weight"),
+                        JdbcRowMappers.toInstant(rs, "created_at")),
+                problemId);
+    }
+
     public Optional<UUID> findInflightAdminValidationSubmission(UUID problemId) {
         List<UUID> rows = jdbcTemplate.queryForList("""
                 SELECT id FROM public.coding_submissions

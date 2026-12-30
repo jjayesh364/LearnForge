@@ -877,6 +877,98 @@ public class StudentLearningJdbcRepository {
                 rs.getString("source_code"));
     }
 
+    public List<CodingTestCaseSpec> listAllCodingTestCasesForProblem(JdbcTemplate jdbc, UUID problemId) {
+        return jdbc.query(
+                """
+                SELECT id, case_order, is_public, input_data, expected_output, weight
+                FROM public.coding_test_cases
+                WHERE problem_id = ?
+                ORDER BY case_order ASC
+                """,
+                (rs, i) -> new CodingTestCaseSpec(
+                        JdbcRowMappers.getUuid(rs, "id"),
+                        rs.getInt("case_order"),
+                        rs.getBoolean("is_public"),
+                        rs.getString("input_data"),
+                        rs.getString("expected_output"),
+                        rs.getInt("weight")),
+                problemId);
+    }
+
+    public boolean persistOnlineCompilerSubmissionResult(
+            JdbcTemplate jdbc,
+            UUID submissionId,
+            String status,
+            String compilerOutput,
+            int passedCount,
+            int totalCount,
+            int earnedWeight,
+            int totalWeight,
+            int scorePercent,
+            boolean passed,
+            Instant startedAt,
+            Instant completedAt,
+            List<CodingTestCaseResultInsert> results,
+            String jobStatus,
+            String lastErrorCode) {
+        List<Map<String, Object>> payloadItems = new ArrayList<>(results != null ? results.size() : 0);
+        if (results != null) {
+            for (CodingTestCaseResultInsert r : results) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("testCaseId", r.testCaseId() != null ? r.testCaseId().toString() : null);
+                item.put("outcome", r.outcome());
+                item.put("passed", r.passed());
+                item.put("executionTimeMs", r.executionTimeMs());
+                item.put("exitCode", r.exitCode());
+                // Never include actual_output_excerpt or error_excerpt for hidden test cases.
+                item.put("actualOutputExcerpt", r.isPublic() ? r.actualOutputExcerpt() : null);
+                item.put("errorExcerpt", r.isPublic() ? r.errorExcerpt() : null);
+                payloadItems.add(item);
+            }
+        }
+        String resultsJson;
+        try {
+            resultsJson = objectMapper.writeValueAsString(payloadItems);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize coding test case results JSONB", e);
+        }
+
+        Boolean recorded = jdbc.queryForObject(
+                "SELECT security_internal.fn_record_onlinecompiler_submission_result(?, ?, ?, ?::timestamptz, ?::timestamptz, ?::jsonb, ?, ?)",
+                Boolean.class,
+                submissionId,
+                status,
+                compilerOutput,
+                startedAt != null ? startedAt.toString() : null,
+                completedAt != null ? completedAt.toString() : null,
+                resultsJson,
+                jobStatus,
+                lastErrorCode);
+        return Boolean.TRUE.equals(recorded);
+    }
+
+    public record CodingTestCaseSpec(
+            UUID id,
+            int caseOrder,
+            boolean isPublic,
+            String inputData,
+            String expectedOutput,
+            int weight) {
+    }
+
+    public record CodingTestCaseResultInsert(
+            UUID testCaseId,
+            int caseOrder,
+            boolean isPublic,
+            int weight,
+            String outcome,
+            boolean passed,
+            Integer executionTimeMs,
+            Integer exitCode,
+            String actualOutputExcerpt,
+            String errorExcerpt) {
+    }
+
     public record ChapterRow(
             UUID id,
             UUID courseVersionId,

@@ -342,4 +342,23 @@ public final class StudentLearningDtos {
             boolean cancelledOrSignalled,
             StudentCodingSubmissionDetailResponse submission) {
     }
+
+    public record RunCodingRequest(
+            String fileName,
+            String sourceCode,
+            String stdin) {
+    }
+
+    public record StudentCodingRunResponse(
+            String status,
+            String stdout,
+            String stderr,
+            Integer exitCode,
+            Integer executionTimeMs,
+            Double memoryKb,
+            boolean outputTruncated,
+            boolean timedOut,
+            boolean memoryExceeded,
+            String message) {
+    }
 }

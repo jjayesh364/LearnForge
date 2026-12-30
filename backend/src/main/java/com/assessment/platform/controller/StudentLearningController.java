@@ -92,6 +92,17 @@ public class StudentLearningController {
                 principal, session, offeringId, assessmentId, attemptId));
     }
 
+    @PostMapping("/offerings/{offeringId}/coding/{assessmentId}/run")
+    public ResponseEntity<StudentLearningDtos.StudentCodingRunResponse> runCodingPreview(
+            @AuthenticationPrincipal PlatformUserDetails principal,
+            @PathVariable UUID offeringId,
+            @PathVariable UUID assessmentId,
+            @Valid @RequestBody StudentLearningDtos.RunCodingRequest request,
+            HttpSession session) {
+        return ResponseEntity.ok(
+                studentLearningService.runCodingPreview(principal, session, offeringId, assessmentId, request));
+    }
+
     @PostMapping("/offerings/{offeringId}/coding/{assessmentId}/submissions")
     public ResponseEntity<StudentLearningDtos.StudentCodingSubmissionDetailResponse> submitCodingSolution(
             @AuthenticationPrincipal PlatformUserDetails principal,
