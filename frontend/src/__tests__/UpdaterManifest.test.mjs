@@ -137,16 +137,18 @@ describe('Tauri v2 Updater Manifest Generation & Pubkey Validation', () => {
     }
   });
 
-  it('rejects placeholder public key in tauri.conf.json and accepts a valid base64 key', () => {
+  it('accepts the configured public key and rejects placeholder keys', () => {
     const tauriConfPath = path.resolve(currentDir, '../../src-tauri/tauri.conf.json');
     const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
-
-    assert.deepEqual(tauriConf.plugins?.updater?.endpoints, [
+    const validated = validateTauriConfigUpdater(tauriConfPath);
+    assert.deepEqual(validated.endpoints, [
       'https://github.com/jjayesh364/LearnForge/releases/latest/download/latest.json',
     ]);
-    assert.throws(() => validateTauriConfigUpdater(tauriConfPath), /placeholder/i);
-    assert.throws(() => validateUpdaterPubkey('CONFIGURE_TAURI_UPDATER_PUBLIC_KEY'), /placeholder/i);
-
+    assert.equal(validated.pubkey, tauriConf.plugins?.updater?.pubkey);
+    assert.throws(
+      () => validateUpdaterPubkey('CONFIGURE_TAURI_UPDATER_PUBLIC_KEY'),
+      /placeholder/i,
+    );
     const samplePubkey = 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyMzQ1Njc4OTBBQkNERUY=';
     assert.equal(validateUpdaterPubkey(samplePubkey), samplePubkey);
   });
